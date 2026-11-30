@@ -31,6 +31,19 @@ test("verified GPT-6 models expose upstream limits and supported reasoning tiers
   }
 });
 
+test("currently served GPT-6.2 models expose their thinking tiers", () => {
+  for (const id of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
+    const model = enrichModel({ id });
+    assert.equal(model.limit.context, 1_050_000);
+    assert.equal(model.limit.input, 922_000);
+    assert.equal(model.limit.output, 128_000);
+    assert.equal(model.reasoning, true);
+    assert.deepEqual(Object.keys(model.variants), ["low", "medium", "high", "xhigh", "max"]);
+    assert.equal(model.temperature, false);
+    assert.equal(model.tool_call, true);
+  }
+});
+
 test("unknown model metadata is left unknown rather than filled with generic guesses", () => {
   const model = enrichModel({ id: "unlisted-model-x" });
   assert.equal(model.name, "unlisted-model-x");
@@ -83,6 +96,27 @@ test("live models use per-model SDK protocols and the selected site's API roots"
   assert.ok(requested.some(r => r.url === "https://ps.air-outer.com/v1/models"));
 });
 
+test("live GPT-6.2 models report thinking tiers to Magpie", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const items = [
+    { model_name: "gpt-6.2-astra", supported_endpoint_types: ["openai"] },
+    { model_name: "gpt-6.2-sol", supported_endpoint_types: ["openai"] },
+  ];
+  globalThis.fetch = async url => {
+    const target = new URL(url);
+    if (target.pathname === "/api/pricing") return Response.json({ success: true, data: items });
+    if (target.pathname === "/v1/models") return Response.json({ data: items.map(({ model_name }) => ({ id: model_name })) });
+    assert.fail("unexpected URL " + target.href);
+  };
+  const p = await plugin();
+  const models = await p.provider.models({}, { auth: { key: "sk-fixture" } });
+  for (const id of ["gpt-6.2-sol", "gpt-6.2-astra"]) {
+    assert.equal(models[id].capabilities.reasoning, true);
+    assert.deepEqual(Object.keys(models[id].variants), ["low", "medium", "high", "xhigh", "max"]);
+  }
+});
+
 test("an uncatalogued Anthropic-only model is routed through Anthropic, not the OpenAI-compatible default", async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
@@ -111,6 +145,7 @@ test("fallback is restricted to the current public pricing snapshot", async t =>
   const p = await plugin();
   const models = await p.provider.models({}, { auth: null });
   assert.deepEqual(Object.keys(models), PRICING_FALLBACK.map(m => m.model_name));
-  assert.equal(models["gpt-5.6-sol"].limit.context, MODEL_CATALOG["gpt-5.6-sol"].limit.context);
+  assert.equal(models["gpt-6.2-sol"].limit.context, MODEL_CATALOG["gpt-6.2-sol"].limit.context);
+  assert.deepEqual(Object.keys(models["gpt-6.2-sol"].variants), ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(Object.hasOwn(models, "gpt-6-astra"), false);
 });
