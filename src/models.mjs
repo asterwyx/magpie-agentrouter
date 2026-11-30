@@ -4,6 +4,38 @@
 export const MODEL_CATALOG = {
   // Public model-provider specifications provide these limits/capabilities;
   // live /v1/models still decides whether the selected account can use them.
+  "gpt-6.2-sol": {
+    name: "GPT-6.2 Sol",
+    description: "An efficient reasoning model for everyday work, multistep agentic workflows, and coding",
+    family: "gpt-sol",
+    reasoning: true,
+    reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+    tool_call: true,
+    structured_output: true,
+    temperature: false,
+    knowledge: "2026-06-01",
+    release_date: "2026-11-17",
+    modalities: { input: ["text", "image", "pdf"], output: ["text"] },
+    attachment: true,
+    limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+    provider: { npm: "@ai-sdk/openai", api: "https://agentrouter.org/v1" },
+  },
+  "gpt-6.2-astra": {
+    name: "GPT-6.2 Astra",
+    description: "A frontier reasoning model for coding, computer use, and professional work such as slides, spreadsheets, and documents",
+    family: "gpt-astra",
+    reasoning: true,
+    reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+    tool_call: true,
+    structured_output: true,
+    temperature: false,
+    knowledge: "2026-05-18",
+    release_date: "2026-11-17",
+    modalities: { input: ["text", "image", "pdf"], output: ["text"] },
+    attachment: true,
+    limit: { context: 1_050_000, input: 922_000, output: 128_000 },
+    provider: { npm: "@ai-sdk/openai", api: "https://agentrouter.org/v1" },
+  },
   "gpt-6.1-sol": {
     name: "GPT-6.1 Sol",
     description: "Near-Astra performance for complex work at a lower cost",
@@ -116,8 +148,8 @@ export const MODEL_CATALOG = {
 // Last successful public pricing snapshot is a safe pre-login fallback. A
 // signed-in account's /v1/models list always decides what it actually serves.
 export const PRICING_FALLBACK = [
-  { model_name: "gpt-5.6-sol", supported_endpoint_types: ["openai"] },
-  { model_name: "gpt-6.1-sol", supported_endpoint_types: ["openai"] },
+  { model_name: "gpt-6.2-astra", supported_endpoint_types: ["openai"] },
+  { model_name: "gpt-6.2-sol", supported_endpoint_types: ["openai"] },
 ];
 
 export function enrichModel(model, pricing = {}) {
