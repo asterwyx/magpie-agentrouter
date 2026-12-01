@@ -1,7 +1,7 @@
 import { explainResponse } from "./response.mjs";
 import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
   tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
-import { MODEL_CATALOG, PRICING_FALLBACK, enrichModel } from "./models.mjs";
+import { PRICING_FALLBACK, createModelCatalogLoader, enrichModel } from "./models.mjs";
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
@@ -13,7 +13,7 @@ const DEFAULT_HEADERS = {
   version: "0.167.0",
   Accept: "application/json",
 };
-const DECLARED_MODELS = Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, MODEL_CATALOG[m.model_name]?.name ?? m.model_name]));
+const DECLARED_MODELS = Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, m.name ?? m.model_name]));
 
 // Compatibility helpers for existing endpoint/header metadata. Authentication
 // headers are assigned by their own operation, never copied across purposes.
@@ -83,12 +83,13 @@ function modalities(value) {
   return Object.fromEntries(["text", "image", "audio", "video", "pdf"].map(name => [name, value.includes(name)]));
 }
 
-function modelsFrom(items, prices = new Map(), { openAIAPI = `${SITES.org.api}/v1`, anthropicAPI = SITES.org.site } = {}) {
+function modelsFrom(items, prices = new Map(),
+  { openAIAPI = `${SITES.org.api}/v1`, anthropicAPI = SITES.org.site, catalog } = {}) {
   const out = {};
   for (const item of items ?? []) {
     const id = String(item?.id ?? item?.model_name ?? "");
     if (!id) continue;
-    const source = enrichModel({ ...item, id }, prices.get(id));
+    const source = enrichModel({ ...item, id }, prices.get(id), catalog);
     if (!source) continue;
     const npm = source.provider?.npm ?? "@ai-sdk/openai-compatible";
     out[id] = {
@@ -114,8 +115,8 @@ function modelsFrom(items, prices = new Map(), { openAIAPI = `${SITES.org.api}/v
   return out;
 }
 
-function declaredModels() {
-  return Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, enrichModel(m, new Map().get(m.model_name))]));
+function declaredModels(catalog) {
+  return Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, enrichModel(m, {}, catalog)]));
 }
 
 async function pricingOf(site, signal) {
@@ -128,7 +129,7 @@ async function pricingOf(site, signal) {
   } catch { return new Map(); }
 }
 
-async function modelsOf(provider, { auth } = {}) {
+async function modelsOf(provider, { auth } = {}, catalogLoader) {
   const key = apiKey(auth);
   const site = siteBase(provider, auth);
   const api = apiBase(provider, auth);
@@ -137,22 +138,29 @@ async function modelsOf(provider, { auth } = {}) {
   const endpoints = { openAIAPI: api, anthropicAPI };
   const signal = AbortSignal.timeout(30_000);
   const pricesPromise = pricingOf(site, signal);
-  const fallback = modelsFrom(PRICING_FALLBACK, new Map(), endpoints);
-  if (!usableModelKey(key)) return modelsFrom(PRICING_FALLBACK, await pricesPromise, endpoints);
+  const catalogPromise = catalogLoader.load({ signal });
+  if (!usableModelKey(key)) {
+    const [prices, catalog] = await Promise.all([pricesPromise, catalogPromise]);
+    return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+  }
   try {
-    const [res, prices] = await Promise.all([
+    const [res, prices, catalog] = await Promise.all([
       fetch(`${api}/models`, {
         headers: { ...headersOf(provider, auth), Authorization: `Bearer ${key}` },
         redirect: "manual", signal,
       }),
       pricesPromise,
+      catalogPromise,
     ]);
-    if (!res.ok) return modelsFrom(PRICING_FALLBACK, prices, endpoints);
+    if (!res.ok) return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
     const json = await res.json();
-    if (!Array.isArray(json?.data)) return modelsFrom(PRICING_FALLBACK, prices, endpoints);
-    const out = modelsFrom(json.data, prices, endpoints);
-    return Object.keys(out).length ? out : fallback;
-  } catch { return fallback; }
+    if (!Array.isArray(json?.data)) return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+    const out = modelsFrom(json.data, prices, { ...endpoints, catalog });
+    return Object.keys(out).length ? out : modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+  } catch {
+    const [prices, catalog] = await Promise.all([pricesPromise, catalogPromise]);
+    return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+  }
 }
 
 async function usageOf(getAuth, provider, context) {
@@ -188,10 +196,14 @@ async function checkinOf(getAuth, provider, context) {
 }
 
 export const AgentRouterAuthPlugin = async (input, options = {}) => {
+  const catalogLoader = createModelCatalogLoader();
   return {
     config: async cfg => {
       cfg.provider ??= {};
-      cfg.provider[PROVIDER] ??= { name: "AgentRouter", npm: "@ai-sdk/openai", api: `${ENDPOINT}/v1`, models: declaredModels() };
+      cfg.provider[PROVIDER] ??= {
+        name: "AgentRouter", npm: "@ai-sdk/openai", api: `${ENDPOINT}/v1`,
+        models: declaredModels(catalogLoader.current()),
+      };
     },
     auth: {
       provider: PROVIDER,
@@ -226,7 +238,7 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
       },
       usage: usageOf, checkin: checkinOf,
     },
-    provider: { id: PROVIDER, models: (provider, context) => modelsOf(provider, context) },
+    provider: { id: PROVIDER, models: (provider, context) => modelsOf(provider, context, catalogLoader) },
     "chat.headers": async (input, output) => {
       if (input?.model?.providerID !== PROVIDER && input?.provider?.info?.id !== PROVIDER) return;
       if (input.sessionID) output.headers["x-session-id"] = input.sessionID;

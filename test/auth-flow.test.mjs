@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import plugin, { _internal } from "../src/index.mjs";
+import { modelsDevResponse } from "./fixtures/models-dev.mjs";
 
 const credentials = { username: "fixture-user", password: "fixture-password", apiKey: "sk-fixture-model", accessToken: "fixture-management" };
 const codexHeaders = {
@@ -32,6 +33,8 @@ test("four answers complete login, models, balance and password check-in without
   const calls = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input)), headers = new Headers(init.headers);
+    const catalog = modelsDevResponse(url);
+    if (catalog) return catalog;
     calls.push({ path: url.pathname, init });
     assert.equal(url.origin, "https://agentrouter.org");
     assert.equal(headers.has("cookie"), false);
