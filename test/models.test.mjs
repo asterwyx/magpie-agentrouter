@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildModelCatalog, enrichModel, MODELS_DEV_SOURCES, PRICING_FALLBACK } from "../src/models.mjs";
-import { MODELS_DEV_MODELS, MODELS_DEV_PROVIDERS, modelsDevResponse } from "./fixtures/models-dev.mjs";
+import { CATALOG_SOURCES, clearCatalogCache, indexModels } from "magpie-models-dev";
+import { enrichModel, PRICING_FALLBACK } from "../src/models.mjs";
+import {
+  MODELS_DEV_CATALOG,
+  MODELS_DEV_MODELS,
+  MODELS_DEV_PROVIDERS,
+  modelsDevResponse,
+} from "./fixtures/models-dev.mjs";
 import plugin from "../src/index.mjs";
 
-const CATALOG = buildModelCatalog(MODELS_DEV_MODELS, MODELS_DEV_PROVIDERS);
+const CATALOG = indexModels(MODELS_DEV_CATALOG);
+
+test.beforeEach(() => clearCatalogCache());
 
 test("opencode catalog exposes context, modalities, tools and thinking tiers", () => {
   const gpt = enrichModel({ id: "gpt-5.6-sol" }, {}, CATALOG);
@@ -179,13 +187,15 @@ test("a catalog failure leaves capabilities unset but keeps the live model list"
   assert.equal(models["gpt-6.2-sol"].variants, undefined);
 });
 
-test("a reasoning-catalog failure keeps capability metadata from models.json", async t => {
+test("a catalog without provider reasoning metadata keeps model capabilities", async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = async input => {
     const target = new URL(input);
-    if (target.href === MODELS_DEV_SOURCES.models) return Response.json(MODELS_DEV_MODELS);
-    if (target.href === MODELS_DEV_SOURCES.reasoning) return new Response("unavailable", { status: 500 });
+    if (target.href === CATALOG_SOURCES.v1) return Response.json({
+      models: MODELS_DEV_MODELS,
+      providers: {},
+    });
     if (target.pathname === "/api/pricing") return Response.json({ success: true, data: [
       { model_name: "gpt-6.2-sol", supported_endpoint_types: ["openai"] },
     ] });
@@ -201,19 +211,13 @@ test("a reasoning-catalog failure keeps capability metadata from models.json", a
   assert.equal(models["gpt-6.2-sol"].variants, undefined);
 });
 
-test("models.json failure falls back to the api.json provider entries", async t => {
+test("provider entries alone still supply thinking tiers", async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = async input => {
     const target = new URL(input);
-    if (target.href === MODELS_DEV_SOURCES.models) return new Response("unavailable", { status: 500 });
-    if (target.href === MODELS_DEV_SOURCES.reasoning) return Response.json({
-      openai: { models: {
-        "gpt-6.2-sol": {
-          ...MODELS_DEV_MODELS["openai/gpt-6.2-sol"],
-          reasoning_options: MODELS_DEV_PROVIDERS.openai.models["gpt-6.2-sol"].reasoning_options,
-        },
-      } },
+    if (target.href === CATALOG_SOURCES.v1) return Response.json({
+      providers: MODELS_DEV_PROVIDERS,
     });
     if (target.pathname === "/api/pricing") return Response.json({ success: true, data: [
       { model_name: "gpt-6.2-sol", supported_endpoint_types: ["openai"] },
@@ -223,7 +227,7 @@ test("models.json failure falls back to the api.json provider entries", async t 
   };
   const p = await plugin();
   const models = await p.provider.models({}, { auth: { key: "sk-fixture" } });
-  assert.equal(models["gpt-6.2-sol"].limit.context, 1_050_000);
+  assert.equal(models["gpt-6.2-sol"].limit, undefined);
   assert.deepEqual(Object.keys(models["gpt-6.2-sol"].variants), ["low", "medium", "high", "xhigh", "max"]);
 });
 
@@ -247,9 +251,12 @@ test("the opencode catalog is cached across model refreshes", async t => {
   const p = await plugin();
   const first = await p.provider.models({}, { auth: { key: "sk-fixture" } });
   const second = await p.provider.models({}, { auth: { key: "sk-fixture" } });
-  assert.equal(catalogRequests, 2);
+  const anotherPlugin = await plugin();
+  const third = await anotherPlugin.provider.models({}, { auth: { key: "sk-fixture" } });
+  assert.equal(catalogRequests, 1);
   assert.equal(first["gpt-6.2-sol"].limit.context, 1_050_000);
   assert.equal(second["gpt-6.2-sol"].limit.context, 1_050_000);
+  assert.equal(third["gpt-6.2-sol"].limit.context, 1_050_000);
   assert.deepEqual(Object.keys(second["gpt-6.2-sol"].variants), ["low", "medium", "high", "xhigh", "max"]);
 });
 
@@ -293,6 +300,6 @@ test("fallback is restricted to the current public pricing snapshot", async t =>
 });
 
 test("models.dev sources stay on the documented opencode mirror", () => {
-  assert.equal(MODELS_DEV_SOURCES.models, "https://models.opencode.ai/models.json");
-  assert.equal(MODELS_DEV_SOURCES.reasoning, "https://models.opencode.ai/api.json");
+  assert.equal(CATALOG_SOURCES.v1, "https://models.opencode.ai/catalog.json");
+  assert.equal(CATALOG_SOURCES.v2, "https://models.opencode.ai/experimental/v2.0/api.json");
 });

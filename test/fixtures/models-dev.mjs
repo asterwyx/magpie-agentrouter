@@ -1,4 +1,4 @@
-import { MODELS_DEV_SOURCES } from "../../src/models.mjs";
+import { CATALOG_SOURCES } from "magpie-models-dev";
 
 export const MODELS_DEV_MODELS = {
   "openai/gpt-6.2-sol": {
@@ -172,9 +172,13 @@ export const MODELS_DEV_PROVIDERS = {
   },
 };
 
+export const MODELS_DEV_CATALOG = {
+  models: MODELS_DEV_MODELS,
+  providers: MODELS_DEV_PROVIDERS,
+};
+
 export function modelsDevResponse(input) {
   const url = new URL(String(input));
-  if (url.href === MODELS_DEV_SOURCES.models) return Response.json(MODELS_DEV_MODELS);
-  if (url.href === MODELS_DEV_SOURCES.reasoning) return Response.json(MODELS_DEV_PROVIDERS);
+  if (url.href === CATALOG_SOURCES.v1) return Response.json(MODELS_DEV_CATALOG);
   return undefined;
 }
