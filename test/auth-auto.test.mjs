@@ -85,6 +85,69 @@ test("blank system token is read from the login session", async t => {
   assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/api/user/self"]);
 });
 
+test("a missing system token is created from the login session", async t => {
+  const { result, calls } = await authorize(t, { ...inputs, apiKey: "sk-fixture-provided" }, (url, headers, init) => {
+    if (url.pathname === "/api/user/login") return login();
+    if (url.pathname === "/api/user/self" && headers.has("cookie")) return self("");
+    if (url.pathname === "/api/user/token") {
+      assert.equal(init.method, undefined);
+      assert.match(headers.get("cookie"), /session=fixture-session/);
+      assert.equal(headers.get("new-api-user"), "42");
+      return Response.json({ success: true, message: "", data: "fixture-created-access" });
+    }
+    if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-created-access") return balance();
+    assert.fail("unexpected request " + url);
+  });
+  assert.equal(result.type, "success");
+  assert.equal(result.key, "sk-fixture-provided");
+  assert.equal(result.metadata.accessToken, "fixture-created-access");
+  assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/api/user/token", "/api/user/self"]);
+});
+
+test("blank API Key and system token are both created when neither exists", async t => {
+  let listCalls = 0;
+  const { result, calls } = await authorize(t, inputs, (url, headers, init) => {
+    if (url.pathname === "/api/user/login") return login();
+    if (url.pathname === "/api/user/self" && headers.has("cookie")) return self("");
+    if (url.pathname === "/api/user/token") {
+      return Response.json({ success: true, message: "", data: "fixture-created-access" });
+    }
+    if (url.pathname === "/api/token/" && url.search === "?p=0") {
+      listCalls++;
+      return tokens(listCalls === 1 ? [] : [{ id: 9, name: "magpie", status: 1, expired_time: -1, key: "fixture-created-key" }]);
+    }
+    if (url.pathname === "/api/token/" && init.method === "POST") {
+      assert.equal(JSON.parse(init.body).name, "magpie");
+      return Response.json({ success: true, message: "" });
+    }
+    if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-created-access") return balance();
+    assert.fail("unexpected request " + url);
+  });
+  assert.equal(result.type, "success");
+  assert.equal(result.key, "sk-fixture-created-key");
+  assert.equal(result.metadata.accessToken, "fixture-created-access");
+  assert.equal(listCalls, 2);
+  assert.deepEqual(calls.map(c => c.url.pathname + c.url.search), [
+    "/api/user/login", "/api/user/self", "/api/user/token",
+    "/api/token/?p=0", "/api/token/", "/api/token/?p=0", "/api/user/self",
+  ]);
+});
+
+test("a rejected system token creation saves no credentials", async t => {
+  const { result } = await authorize(t, { ...inputs, apiKey: "sk-fixture-provided" }, (url, headers) => {
+    if (url.pathname === "/api/user/login") return login();
+    if (url.pathname === "/api/user/self" && headers.has("cookie")) return self("");
+    if (url.pathname === "/api/user/token") {
+      return Response.json({ success: false, message: "fixture-secret" });
+    }
+    assert.fail("unexpected request " + url);
+  });
+  assert.equal(result.type, "failed");
+  assert.match(result.error, /系统访问令牌/);
+  assert.equal(result.metadata, undefined);
+  assert.equal(JSON.stringify(result).includes("fixture-secret"), false);
+});
+
 test("a missing magpie token is created and its key is prefixed with sk-", async t => {
   let listCalls = 0;
   const { result, calls } = await authorize(t, inputs, (url, headers, init) => {
