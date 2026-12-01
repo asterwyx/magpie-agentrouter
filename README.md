@@ -62,7 +62,7 @@ magpie plugin login agentrouter
 
 在 Magpie 中选择 AgentRouter 模型即可。可用模型以账号实际返回的列表为准；列表变化时，以 Magpie 中刷新后的结果为准。
 
-模型的能力、上下文限制和思考等级来自 models.dev（由 opencode 维护的模型目录）。目录中没有记录的模型只显示账号接口提供的字段。
+模型的能力、上下文限制和思考等级来自 models.dev（由 opencode 维护的模型目录）。目录由共享包 `magpie-models-dev` 统一加载和缓存：同一 Magpie 进程内 6 小时内只下载一次，失败后 10 分钟内不重试。目录中没有记录的模型只显示账号接口提供的字段。
 
 ### 余额
 

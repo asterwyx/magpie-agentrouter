@@ -1,7 +1,8 @@
 import { explainResponse } from "./response.mjs";
 import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
   tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
-import { PRICING_FALLBACK, createModelCatalogLoader, enrichModel } from "./models.mjs";
+import { capabilityFlags, createCatalogLoader } from "magpie-models-dev";
+import { PRICING_FALLBACK, enrichModel } from "./models.mjs";
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
@@ -78,11 +79,6 @@ function siteBase(provider, auth) {
 
 function apiKey(auth) { return typeof auth?.key === "string" ? auth.key.trim() : ""; }
 
-function modalities(value) {
-  if (!Array.isArray(value)) return undefined;
-  return Object.fromEntries(["text", "image", "audio", "video", "pdf"].map(name => [name, value.includes(name)]));
-}
-
 function modelsFrom(items, prices = new Map(),
   { openAIAPI = `${SITES.org.api}/v1`, anthropicAPI = SITES.org.site, catalog } = {}) {
   const out = {};
@@ -98,14 +94,7 @@ function modelsFrom(items, prices = new Map(),
       api: { id: item?.api_id ?? id, url: npm === "@ai-sdk/anthropic" ? anthropicAPI : openAIAPI, npm },
       ...(source.description ? { description: source.description } : {}),
       ...(source.limit ? { limit: source.limit } : {}),
-      capabilities: {
-        ...(typeof source.reasoning === "boolean" ? { reasoning: source.reasoning } : {}),
-        ...(typeof source.tool_call === "boolean" ? { toolcall: source.tool_call } : {}),
-        ...(typeof source.attachment === "boolean" ? { attachment: source.attachment } : {}),
-        ...(typeof source.temperature === "boolean" ? { temperature: source.temperature } : {}),
-        ...(source.modalities?.input ? { input: modalities(source.modalities.input) } : {}),
-        ...(source.modalities?.output ? { output: modalities(source.modalities.output) } : {}),
-      },
+      capabilities: capabilityFlags(source),
       ...(source.variants ? { variants: source.variants } : {}),
       ...(typeof source.temperature === "boolean" ? { temperature: source.temperature } : {}),
       ...(source.release_date ? { release_date: source.release_date } : {}),
@@ -196,7 +185,7 @@ async function checkinOf(getAuth, provider, context) {
 }
 
 export const AgentRouterAuthPlugin = async (input, options = {}) => {
-  const catalogLoader = createModelCatalogLoader();
+  const catalogLoader = createCatalogLoader();
   return {
     config: async cfg => {
       cfg.provider ??= {};

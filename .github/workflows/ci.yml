@@ -27,6 +27,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       # No install scripts, real credentials, gateway calls or account sign-ins.
+      - run: npm install --no-package-lock --ignore-scripts --allow-git=all
       - run: npm test
       - run: npm run test:policy
       - run: npm pack --dry-run
