@@ -33,7 +33,7 @@ export const ACCOUNT_PROMPTS = [
     validate: value => !text(value) ? undefined :
       tokenValid(value) && usableModelKey(value) ? undefined : "请输入完整的模型 API Key" },
   { type: "password", key: "accessToken",
-    message: "系统访问令牌（可留空：自动从登录会话读取）",
+    message: "系统访问令牌（可留空：自动读取或创建）",
     validate: value => !text(value) ? undefined : tokenValid(value) ? undefined : "请输入有效的系统访问令牌" },
 ];
 
@@ -67,13 +67,13 @@ function sessionHeaders(cookie, userId, extra = {}) {
   return { Accept: "application/json", Cookie: cookie, "New-Api-User": userId, ...extra };
 }
 
-async function requestJSON(url, init, signal, { allowEmptyData = false } = {}) {
+async function requestJSON(url, init, signal, { allowEmptyData = false, allowStringData = false } = {}) {
   const deadline = AbortSignal.timeout(30_000);
   const combined = signal ? AbortSignal.any([deadline, signal]) : deadline;
   let target;
   try { target = new URL(url); } catch { return { ok: false, why: "untrusted-site" }; }
   const tokenPath = target.pathname === "/api/token/";
-  const allowedPath = ["/api/user/login", "/api/user/self"].includes(target.pathname) || tokenPath ||
+  const allowedPath = ["/api/user/login", "/api/user/self", "/api/user/token"].includes(target.pathname) || tokenPath ||
     /^\/api\/token\/[1-9][0-9]*\/key$/.test(target.pathname);
   if (!Object.values(SITES).some(site => site.site === target.origin) || target.username || target.password ||
       !allowedPath || (target.search && !tokenPath) || target.hash) {
@@ -97,11 +97,10 @@ async function requestJSON(url, init, signal, { allowEmptyData = false } = {}) {
       // Do not return upstream messages, which can echo submitted secrets.
       return { ok: false, why: data?.success === false ? "rejected" : "invalid-response" };
     }
-    if (!allowEmptyData && (!data.data || typeof data.data !== "object" || Array.isArray(data.data))) {
-      return { ok: false, why: "invalid-response" };
-    }
-    if (allowEmptyData && data.data !== undefined && data.data !== null &&
-        (typeof data.data !== "object" || Array.isArray(data.data))) {
+    const value = data.data;
+    const objectData = value !== null && typeof value === "object" && !Array.isArray(value);
+    if (!(objectData || (allowEmptyData && (value === undefined || value === null)) ||
+          (allowStringData && typeof value === "string"))) {
       return { ok: false, why: "invalid-response" };
     }
     return { ok: true, data: data.data ?? null, headers: response.headers };
@@ -161,8 +160,16 @@ async function sessionAccessToken(base, userId, cookie, signal) {
   }, signal);
   if (!result.ok) return result;
   const token = text(result.data.access_token);
-  if (!tokenValid(token)) return { ok: false, why: "missing-token" };
-  return { ok: true, token };
+  if (tokenValid(token)) return { ok: true, token };
+  // The site creates the account's system access token on request. Only ask
+  // when the account has none, because this replaces an existing token.
+  const created = await requestJSON(base + "/api/user/token", {
+    headers: sessionHeaders(cookie, userId),
+  }, signal, { allowStringData: true });
+  if (!created.ok) return created;
+  const issued = text(created.data);
+  if (!tokenValid(issued)) return { ok: false, why: "missing-token" };
+  return { ok: true, token: issued };
 }
 
 function modelKey(value) {
@@ -253,7 +260,7 @@ export async function tokenBalanceWithFallback(primary, alternate, auth, signal)
 export function accountError(why, operation) {
   const reasons = {
     "missing-password": "缺少账号或密码，请重新填写登录信息",
-    "missing-token": "没有可用的系统访问令牌，留空时无法从登录会话读取，请填写或稍后重试",
+    "missing-token": "无法读取或创建系统访问令牌，请填写或稍后重试",
     "missing-key": "无法自动获取或创建名为 magpie 的模型 API Key，请填写 API Key 或稍后重试",
     "missing-session": "登录会话不可用，无法自动获取 API Key 或系统访问令牌，请重试或填写对应字段",
     "missing-id": "登录响应缺少用户 ID，不能确认账号身份",
