@@ -1,9 +1,11 @@
 import { variantsFromReasoning } from "magpie-models-dev";
 
 // Model capability and thinking-tier metadata comes from the shared models.dev
-// catalog loader. The live AgentRouter model list still decides what an account
-// can use; this catalog only fills in metadata for those live model IDs. Fields
-// the catalog does not publish stay unset.
+// catalog loader, which reads the mirror through the official
+// @opencode-ai/models client. The live AgentRouter model list still decides what
+// an account can use; this catalog only fills in metadata for those live model
+// IDs. Fields the catalog does not publish stay unset.
+export const MODELS_DEV_BASE_URL = "https://models.opencode.ai";
 
 // Last successful public pricing snapshot is a safe pre-login fallback. A
 // signed-in account's /v1/models list always decides what it actually serves.
