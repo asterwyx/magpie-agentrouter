@@ -1,8 +1,9 @@
 import { explainResponse } from "./response.mjs";
 import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
   tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
+import { Models } from "@opencode-ai/models";
 import { capabilityFlags, createCatalogLoader } from "magpie-models-dev";
-import { PRICING_FALLBACK, enrichModel } from "./models.mjs";
+import { MODELS_DEV_BASE_URL, PRICING_FALLBACK, enrichModel } from "./models.mjs";
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
@@ -185,7 +186,9 @@ async function checkinOf(getAuth, provider, context) {
 }
 
 export const AgentRouterAuthPlugin = async (input, options = {}) => {
-  const catalogLoader = createCatalogLoader();
+  const catalogLoader = createCatalogLoader({
+    client: Models.make({ baseUrl: MODELS_DEV_BASE_URL }),
+  });
   return {
     config: async cfg => {
       cfg.provider ??= {};
