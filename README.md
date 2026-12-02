@@ -62,6 +62,8 @@ magpie plugin login agentrouter
 
 在 Magpie 中选择 AgentRouter 模型即可。可用模型以账号实际返回的列表为准；列表变化时，以 Magpie 中刷新后的结果为准。
 
+插件只转发账号 `/v1/models` 返回的模型字段和 `/api/pricing` 的 endpoint 类型。上下文限制、输出限制、输入模态和思考等级由 Magpie 按裸模型 ID 从 models.dev 补全；模型名、输出模态、temperature 和每个模型是否支持工具调用不由 Magpie 补全，插件也不推断。
+
 ### 余额
 
 在 Magpie 的提供商页面查看，或执行：

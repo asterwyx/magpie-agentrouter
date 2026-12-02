@@ -1,7 +1,7 @@
 import { explainResponse } from "./response.mjs";
 import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
   tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
-import { MODEL_CATALOG, PRICING_FALLBACK, enrichModel } from "./models.mjs";
+import { PRICING_FALLBACK, enrichModel } from "./models.mjs";
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
@@ -13,7 +13,7 @@ const DEFAULT_HEADERS = {
   version: "0.167.0",
   Accept: "application/json",
 };
-const DECLARED_MODELS = Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, MODEL_CATALOG[m.model_name]?.name ?? m.model_name]));
+const DECLARED_MODELS = Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, m.name ?? m.model_name]));
 
 // Compatibility helpers for existing endpoint/header metadata. Authentication
 // headers are assigned by their own operation, never copied across purposes.
@@ -91,20 +91,21 @@ function modelsFrom(items, prices = new Map(), { openAIAPI = `${SITES.org.api}/v
     const source = enrichModel({ ...item, id }, prices.get(id));
     if (!source) continue;
     const npm = source.provider?.npm ?? "@ai-sdk/openai-compatible";
+    const capabilities = {
+      ...(typeof source.reasoning === "boolean" ? { reasoning: source.reasoning } : {}),
+      ...(typeof source.tool_call === "boolean" ? { toolcall: source.tool_call } : {}),
+      ...(typeof source.attachment === "boolean" ? { attachment: source.attachment } : {}),
+      ...(typeof source.temperature === "boolean" ? { temperature: source.temperature } : {}),
+      ...(source.modalities?.input ? { input: modalities(source.modalities.input) } : {}),
+      ...(source.modalities?.output ? { output: modalities(source.modalities.output) } : {}),
+    };
     out[id] = {
       id,
       name: source.name ?? id,
       api: { id: item?.api_id ?? id, url: npm === "@ai-sdk/anthropic" ? anthropicAPI : openAIAPI, npm },
       ...(source.description ? { description: source.description } : {}),
       ...(source.limit ? { limit: source.limit } : {}),
-      capabilities: {
-        ...(typeof source.reasoning === "boolean" ? { reasoning: source.reasoning } : {}),
-        ...(typeof source.tool_call === "boolean" ? { toolcall: source.tool_call } : {}),
-        ...(typeof source.attachment === "boolean" ? { attachment: source.attachment } : {}),
-        ...(typeof source.temperature === "boolean" ? { temperature: source.temperature } : {}),
-        ...(source.modalities?.input ? { input: modalities(source.modalities.input) } : {}),
-        ...(source.modalities?.output ? { output: modalities(source.modalities.output) } : {}),
-      },
+      ...(Object.keys(capabilities).length ? { capabilities } : {}),
       ...(source.variants ? { variants: source.variants } : {}),
       ...(typeof source.temperature === "boolean" ? { temperature: source.temperature } : {}),
       ...(source.release_date ? { release_date: source.release_date } : {}),
@@ -115,7 +116,7 @@ function modelsFrom(items, prices = new Map(), { openAIAPI = `${SITES.org.api}/v
 }
 
 function declaredModels() {
-  return Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, enrichModel(m, new Map().get(m.model_name))]));
+  return Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, enrichModel(m)]));
 }
 
 async function pricingOf(site, signal) {
