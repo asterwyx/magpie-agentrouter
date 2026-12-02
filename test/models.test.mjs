@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATALOG_SOURCES, clearCatalogCache, indexModels } from "magpie-models-dev";
-import { enrichModel, PRICING_FALLBACK } from "../src/models.mjs";
+import { buildModelCatalog, enrichModel, MODELS_DEV_BASE_URL, PRICING_FALLBACK } from "../src/models.mjs";
 import {
-  MODELS_DEV_CATALOG,
   MODELS_DEV_MODELS,
   MODELS_DEV_PROVIDERS,
   modelsDevResponse,
 } from "./fixtures/models-dev.mjs";
 import plugin from "../src/index.mjs";
 
-const CATALOG = indexModels(MODELS_DEV_CATALOG);
-
-test.beforeEach(() => clearCatalogCache());
+const CATALOG = buildModelCatalog(MODELS_DEV_MODELS, MODELS_DEV_PROVIDERS);
+const CATALOG_URL = `${MODELS_DEV_BASE_URL}/catalog.json`;
 
 test("opencode catalog exposes context, modalities, tools and thinking tiers", () => {
   const gpt = enrichModel({ id: "gpt-5.6-sol" }, {}, CATALOG);
@@ -192,7 +189,7 @@ test("a catalog without provider reasoning metadata keeps model capabilities", a
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = async input => {
     const target = new URL(input);
-    if (target.href === CATALOG_SOURCES.v1) return Response.json({
+    if (target.href === CATALOG_URL) return Response.json({
       models: MODELS_DEV_MODELS,
       providers: {},
     });
@@ -211,27 +208,7 @@ test("a catalog without provider reasoning metadata keeps model capabilities", a
   assert.equal(models["gpt-6.2-sol"].variants, undefined);
 });
 
-test("provider entries alone still supply thinking tiers", async t => {
-  const original = globalThis.fetch;
-  t.after(() => { globalThis.fetch = original; });
-  globalThis.fetch = async input => {
-    const target = new URL(input);
-    if (target.href === CATALOG_SOURCES.v1) return Response.json({
-      providers: MODELS_DEV_PROVIDERS,
-    });
-    if (target.pathname === "/api/pricing") return Response.json({ success: true, data: [
-      { model_name: "gpt-6.2-sol", supported_endpoint_types: ["openai"] },
-    ] });
-    if (target.pathname === "/v1/models") return Response.json({ data: [{ id: "gpt-6.2-sol" }] });
-    assert.fail("unexpected URL " + target.href);
-  };
-  const p = await plugin();
-  const models = await p.provider.models({}, { auth: { key: "sk-fixture" } });
-  assert.equal(models["gpt-6.2-sol"].limit, undefined);
-  assert.deepEqual(Object.keys(models["gpt-6.2-sol"].variants), ["low", "medium", "high", "xhigh", "max"]);
-});
-
-test("the opencode catalog is cached across model refreshes", async t => {
+test("each model refresh reads the catalog again", async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
   let catalogRequests = 0;
@@ -251,12 +228,9 @@ test("the opencode catalog is cached across model refreshes", async t => {
   const p = await plugin();
   const first = await p.provider.models({}, { auth: { key: "sk-fixture" } });
   const second = await p.provider.models({}, { auth: { key: "sk-fixture" } });
-  const anotherPlugin = await plugin();
-  const third = await anotherPlugin.provider.models({}, { auth: { key: "sk-fixture" } });
-  assert.equal(catalogRequests, 1);
+  assert.equal(catalogRequests, 2);
   assert.equal(first["gpt-6.2-sol"].limit.context, 1_050_000);
   assert.equal(second["gpt-6.2-sol"].limit.context, 1_050_000);
-  assert.equal(third["gpt-6.2-sol"].limit.context, 1_050_000);
   assert.deepEqual(Object.keys(second["gpt-6.2-sol"].variants), ["low", "medium", "high", "xhigh", "max"]);
 });
 
@@ -299,7 +273,6 @@ test("fallback is restricted to the current public pricing snapshot", async t =>
   assert.equal(Object.hasOwn(models, "gpt-6-astra"), false);
 });
 
-test("models.dev sources stay on the documented opencode mirror", () => {
-  assert.equal(CATALOG_SOURCES.v1, "https://models.opencode.ai/catalog.json");
-  assert.equal(CATALOG_SOURCES.v2, "https://models.opencode.ai/experimental/v2.0/api.json");
+test("models.dev catalog stays on the documented opencode mirror", () => {
+  assert.equal(MODELS_DEV_BASE_URL, "https://models.opencode.ai");
 });

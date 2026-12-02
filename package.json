@@ -5,8 +5,7 @@
   "type": "module",
   "main": "./src/index.mjs",
   "dependencies": {
-    "@opencode-ai/models": "0.0.152",
-    "magpie-models-dev": "git+https://github.com/asterwyx/magpie-models-dev.git#v1.1.0"
+    "@opencode-ai/models": "0.0.152"
   },
   "scripts": {
     "test:policy": "node --test .github/scripts/pr-policy.test.cjs",

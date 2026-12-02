@@ -1,11 +1,61 @@
-import { variantsFromReasoning } from "magpie-models-dev";
-
-// Model capability and thinking-tier metadata comes from the shared models.dev
-// catalog loader, which reads the mirror through the official
-// @opencode-ai/models client. The live AgentRouter model list still decides what
-// an account can use; this catalog only fills in metadata for those live model
-// IDs. Fields the catalog does not publish stay unset.
+// Model capability and thinking-tier metadata comes from the public models.dev
+// catalog mirrored at models.opencode.ai. The live AgentRouter model list still
+// decides what an account can use; this catalog only fills in metadata for
+// those live model IDs. Fields the catalog does not publish stay unset.
 export const MODELS_DEV_BASE_URL = "https://models.opencode.ai";
+
+// The catalog can list the same bare model ID under several providers. Prefer
+// the provider that publishes the model itself, matching magpie-uniontech.
+const PROVIDER_PRIORITY = [
+  "deepseek", "zhipuai", "moonshotai", "minimax", "alibaba",
+  "openai", "anthropic", "google", "xai", "mistral",
+];
+
+function providerRank(provider) {
+  const rank = PROVIDER_PRIORITY.indexOf(provider);
+  return rank === -1 ? PROVIDER_PRIORITY.length : rank;
+}
+
+export function buildModelCatalog(models, providers) {
+  const catalog = new Map();
+  const ranks = new Map();
+  if (!models || typeof models !== "object") return catalog;
+  for (const [key, entry] of Object.entries(models)) {
+    if (!entry || typeof entry !== "object") continue;
+    const slash = key.indexOf("/");
+    if (slash < 1) continue;
+    const provider = key.slice(0, slash);
+    const id = key.slice(slash + 1);
+    if (!id) continue;
+    const modelID = id.toLowerCase();
+    const rank = providerRank(provider);
+    const previousRank = ranks.get(modelID);
+    if (previousRank !== undefined && previousRank <= rank) continue;
+    ranks.set(modelID, rank);
+    const fields = { ...entry };
+    delete fields.id;
+    const reasoningOptions = providers?.[provider]?.models?.[id]?.reasoning_options;
+    catalog.set(modelID, {
+      ...fields,
+      ...(Array.isArray(reasoningOptions) && reasoningOptions.length
+        ? { reasoning_options: reasoningOptions }
+        : {}),
+    });
+  }
+  return catalog;
+}
+
+function variantsFromReasoning(meta) {
+  const options = Array.isArray(meta?.reasoning_options) ? meta.reasoning_options : [];
+  const effort = options.find(x => x?.type === "effort" && Array.isArray(x.values))?.values;
+  if (!effort?.length) return undefined;
+  const variants = {};
+  for (const value of effort) {
+    const level = typeof value === "string" ? value.trim() : "";
+    if (level && level !== "default") variants[level] = { reasoningEffort: level };
+  }
+  return Object.keys(variants).length ? variants : undefined;
+}
 
 // Last successful public pricing snapshot is a safe pre-login fallback. A
 // signed-in account's /v1/models list always decides what it actually serves.
