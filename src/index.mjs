@@ -2,8 +2,7 @@ import { explainResponse } from "./response.mjs";
 import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
   tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
 import { Models } from "@opencode-ai/models";
-import { capabilityFlags, createCatalogLoader } from "magpie-models-dev";
-import { MODELS_DEV_BASE_URL, PRICING_FALLBACK, enrichModel } from "./models.mjs";
+import { buildModelCatalog, MODELS_DEV_BASE_URL, PRICING_FALLBACK, enrichModel } from "./models.mjs";
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
@@ -16,6 +15,7 @@ const DEFAULT_HEADERS = {
   Accept: "application/json",
 };
 const DECLARED_MODELS = Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, m.name ?? m.model_name]));
+const catalogClient = Models.make({ baseUrl: MODELS_DEV_BASE_URL });
 
 // Compatibility helpers for existing endpoint/header metadata. Authentication
 // headers are assigned by their own operation, never copied across purposes.
@@ -80,6 +80,33 @@ function siteBase(provider, auth) {
 
 function apiKey(auth) { return typeof auth?.key === "string" ? auth.key.trim() : ""; }
 
+const MODALITY_NAMES = ["text", "image", "audio", "video", "pdf"];
+
+function modalityFlags(values) {
+  if (!Array.isArray(values)) return undefined;
+  return Object.fromEntries(MODALITY_NAMES.map(name => [name,
+    values.some(value => typeof value === "string" && (value === name || value.startsWith(`${name}/`)))]));
+}
+
+function capabilityFlags(entry) {
+  const modalities = entry?.modalities && typeof entry.modalities === "object" ? entry.modalities : {};
+  const input = modalityFlags(modalities.input);
+  const output = modalityFlags(modalities.output);
+  const reasoning = typeof entry?.reasoning === "boolean" ? entry.reasoning : undefined;
+  const toolcall = typeof entry?.tool_call === "boolean" ? entry.tool_call : undefined;
+  const temperature = typeof entry?.temperature === "boolean" ? entry.temperature : undefined;
+  const attachment = typeof entry?.attachment === "boolean" ? entry.attachment
+    : input ? Object.entries(input).some(([kind, enabled]) => kind !== "text" && enabled) : undefined;
+  return {
+    ...(input ? { input } : {}),
+    ...(output ? { output } : {}),
+    ...(reasoning !== undefined ? { reasoning } : {}),
+    ...(toolcall !== undefined ? { toolcall } : {}),
+    ...(attachment !== undefined ? { attachment } : {}),
+    ...(temperature !== undefined ? { temperature } : {}),
+  };
+}
+
 function modelsFrom(items, prices = new Map(),
   { openAIAPI = `${SITES.org.api}/v1`, anthropicAPI = SITES.org.site, catalog } = {}) {
   const out = {};
@@ -105,8 +132,8 @@ function modelsFrom(items, prices = new Map(),
   return out;
 }
 
-function declaredModels(catalog) {
-  return Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, enrichModel(m, {}, catalog)]));
+function declaredModels() {
+  return Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, enrichModel(m, {})]));
 }
 
 async function pricingOf(site, signal) {
@@ -119,7 +146,14 @@ async function pricingOf(site, signal) {
   } catch { return new Map(); }
 }
 
-async function modelsOf(provider, { auth } = {}, catalogLoader) {
+async function catalogOf(signal) {
+  try {
+    const payload = await catalogClient.catalog({ signal });
+    return buildModelCatalog(payload?.models, payload?.providers);
+  } catch { return new Map(); }
+}
+
+async function modelsOf(provider, { auth } = {}) {
   const key = apiKey(auth);
   const site = siteBase(provider, auth);
   const api = apiBase(provider, auth);
@@ -128,7 +162,7 @@ async function modelsOf(provider, { auth } = {}, catalogLoader) {
   const endpoints = { openAIAPI: api, anthropicAPI };
   const signal = AbortSignal.timeout(30_000);
   const pricesPromise = pricingOf(site, signal);
-  const catalogPromise = catalogLoader.load({ signal });
+  const catalogPromise = catalogOf(signal);
   if (!usableModelKey(key)) {
     const [prices, catalog] = await Promise.all([pricesPromise, catalogPromise]);
     return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
@@ -186,15 +220,12 @@ async function checkinOf(getAuth, provider, context) {
 }
 
 export const AgentRouterAuthPlugin = async (input, options = {}) => {
-  const catalogLoader = createCatalogLoader({
-    client: Models.make({ baseUrl: MODELS_DEV_BASE_URL }),
-  });
   return {
     config: async cfg => {
       cfg.provider ??= {};
       cfg.provider[PROVIDER] ??= {
         name: "AgentRouter", npm: "@ai-sdk/openai", api: `${ENDPOINT}/v1`,
-        models: declaredModels(catalogLoader.current()),
+        models: declaredModels(),
       };
     },
     auth: {
@@ -230,7 +261,7 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
       },
       usage: usageOf, checkin: checkinOf,
     },
-    provider: { id: PROVIDER, models: (provider, context) => modelsOf(provider, context, catalogLoader) },
+    provider: { id: PROVIDER, models: (provider, context) => modelsOf(provider, context) },
     "chat.headers": async (input, output) => {
       if (input?.model?.providerID !== PROVIDER && input?.provider?.info?.id !== PROVIDER) return;
       if (input.sessionID) output.headers["x-session-id"] = input.sessionID;
