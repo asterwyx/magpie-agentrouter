@@ -75,6 +75,28 @@ test('Cancelling a replayed body cancels the upstream reader', async () => {
   assert.equal(cancelled, true);
 });
 
+test('Replayed SSE drops entity metadata that no longer matches the decoded body', async () => {
+  const bytes = enc.encode('data: {"choices":[{"delta":{"content":"hello"}}]}\n\n');
+  const res = await explainResponse(new Response(new ReadableStream({
+    start(c) { c.enqueue(bytes); c.close(); },
+  }), {
+    headers: {
+      'content-type': 'text/event-stream',
+      'content-encoding': 'gzip',
+      'content-length': '69',
+      etag: '"fixture"',
+      'x-request-id': 'rid',
+    },
+  }));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-encoding'), null);
+  assert.equal(res.headers.get('content-length'), null);
+  assert.equal(res.headers.get('etag'), null);
+  assert.equal(res.headers.get('content-type'), 'text/event-stream');
+  assert.equal(res.headers.get('x-request-id'), 'rid');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
+});
+
 test('JSON inspection accepts exactly 64 KiB but fails open above the byte budget', async () => {
   const small = JSON.stringify({ error: { code: 'server_error', message: 'fixture' } });
   for (const size of [64 * 1024, 64 * 1024 + 1]) {

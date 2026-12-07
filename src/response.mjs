@@ -56,11 +56,16 @@ function errorDetail(value, depth = 0) {
   return inheritErrorStatus(value, nested);
 }
 
-function changedHeaders(original) {
+// Fetch exposes decoded bytes, and every rewritten body has a different length.
+function decodedHeaders(original) {
   const h = new Headers(original);
-  h.set("content-type", "application/json");
-  // Fetch exposes decoded bytes, and the new body has a different length.
   for (const k of ["content-length", "content-encoding", "transfer-encoding", "etag", "content-md5", "digest"]) h.delete(k);
+  return h;
+}
+
+function changedHeaders(original) {
+  const h = decodedHeaders(original);
+  h.set("content-type", "application/json");
   return h;
 }
 
@@ -302,7 +307,7 @@ async function inspectStream(res, retryAfterSeconds) {
         } catch (error) { controller.error(error); }
       },
       cancel,
-    }), { status: res.status, statusText: res.statusText, headers: res.headers });
+    }), { status: res.status, statusText: res.statusText, headers: decodedHeaders(res.headers) });
   }
 }
 
