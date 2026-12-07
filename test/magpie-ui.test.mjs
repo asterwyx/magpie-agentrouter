@@ -3,6 +3,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
+import { ACCOUNT_PROMPTS } from "../src/account.mjs";
+import { AgentRouterAuthPlugin } from "../src/index.mjs";
+
+const siteLabels = ["AgentRouter 国际站（agentrouter.org）", "AgentRouter 国内站（ps.air-outer.com）"];
+const [internationalSite, domesticSite] = siteLabels;
+const fields = [
+  ["AgentRouter 账号", "fixture-user", "text"],
+  ["AgentRouter 密码（用于登录签到）", "fixture-password", "password"],
+  ["API Key（可留空：自动查找或创建名为 magpie 的模型 Key）", "sk-fixture-model", "password"],
+  ["系统访问令牌（可留空：自动读取或创建）", "fixture-management", "password"],
+];
+
+// Offline guard: the labels this test types into must stay identical to what the
+// plugin declares, so a wording change cannot silently invalidate the UI test.
+test("UI labels match the declared auth methods and account prompts", async () => {
+  const plugin = await AgentRouterAuthPlugin({});
+  assert.deepEqual(plugin.auth.methods.map(method => method.label), siteLabels);
+  assert.deepEqual(ACCOUNT_PROMPTS.map(prompt => prompt.message), fields.map(([label]) => label));
+});
 
 const url = process.env.MAGPIE_TEST_WEB_URL;
 test("Magpie UI offers site buttons and four separate credential fields without browser authorization", { skip: !url }, async () => {
@@ -23,15 +42,9 @@ test("Magpie UI offers site buttons and four separate credential fields without 
     base.searchParams.set("k", process.env.MAGPIE_TEST_WEB_KEY || "");
     await page.goto(base.href, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "AgentRouter", exact: true }).click();
-    await page.getByRole("button", { name: "AgentRouter 国际站", exact: true }).waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "AgentRouter 国内站", exact: true }).waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "AgentRouter 国际站", exact: true }).click();
-    const fields = [
-      ["AgentRouter 账号", "fixture-user", "text"],
-      ["AgentRouter 密码（用于登录签到）", "fixture-password", "password"],
-      ["API Key（用于模型列表和模型调用）", "sk-fixture-model", "password"],
-      ["系统访问令牌（用于查询余额；不是 API Key）", "fixture-management", "password"],
-    ];
+    await page.getByRole("button", { name: internationalSite, exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: domesticSite, exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: internationalSite, exact: true }).click();
     let completion;
     for (const [index, [label, value, type]] of fields.entries()) {
       const field = page.getByLabel(label, { exact: true });
