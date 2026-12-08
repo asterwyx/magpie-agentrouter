@@ -273,6 +273,28 @@ test("fallback is restricted to the current public pricing snapshot", async t =>
   assert.equal(Object.hasOwn(models, "gpt-6-astra"), false);
 });
 
+test("empty or failed account model lists never fall back to declared model IDs", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  for (const answer of [
+    () => Response.json({ data: [] }),
+    () => Response.json({ data: null }),
+    () => new Response("unavailable", { status: 500 }),
+  ]) {
+    globalThis.fetch = async input => {
+      const target = new URL(input);
+      const catalog = modelsDevResponse(target);
+      if (catalog) return catalog;
+      if (target.pathname === "/api/pricing") return Response.json({ success: true, data: PRICING_FALLBACK });
+      if (target.pathname === "/v1/models") return answer();
+      assert.fail("unexpected URL " + target.href);
+    };
+    const p = await plugin();
+    const models = await p.provider.models({}, { auth: { key: "sk-fixture" } });
+    assert.deepEqual(models, {});
+  }
+});
+
 test("models.dev catalog stays on the documented opencode mirror", () => {
   assert.equal(MODELS_DEV_BASE_URL, "https://models.opencode.ai");
 });

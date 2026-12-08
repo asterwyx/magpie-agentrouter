@@ -182,14 +182,14 @@ async function modelsOf(provider, { auth } = {}) {
       pricesPromise,
       catalogPromise,
     ]);
-    if (!res.ok) return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+    // The account's own model list is authoritative. An empty or failed list
+    // means no models are known for this account; never fill in fallback IDs.
+    if (!res.ok) return {};
     const json = await res.json();
-    if (!Array.isArray(json?.data)) return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
-    const out = modelsFrom(json.data, prices, { ...endpoints, catalog });
-    return Object.keys(out).length ? out : modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+    if (!Array.isArray(json?.data)) return {};
+    return modelsFrom(json.data, prices, { ...endpoints, catalog });
   } catch {
-    const [prices, catalog] = await Promise.all([pricesPromise, catalogPromise]);
-    return modelsFrom(PRICING_FALLBACK, prices, { ...endpoints, catalog });
+    return {};
   }
 }
 
