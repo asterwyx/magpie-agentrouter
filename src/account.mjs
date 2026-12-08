@@ -272,7 +272,11 @@ async function verifyModelKey(base, key, signal) {
     if (!response.ok) {
       return { ok: false, why: [401, 403].includes(response.status) ? "rejected-key" : "upstream" };
     }
-    const json = await response.json();
+    const raw = await accountBody(response, combined);
+    if (signal?.aborted) return { ok: false, why: "cancelled" };
+    if (raw === null) return { ok: false, why: combined.aborted ? "network" : "invalid-response" };
+    let json;
+    try { json = JSON.parse(raw); } catch { return { ok: false, why: "invalid-response" }; }
     if (!Array.isArray(json?.data)) return { ok: false, why: "invalid-response" };
     return { ok: true, models: json.data };
   } catch {
