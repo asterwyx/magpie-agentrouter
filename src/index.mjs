@@ -68,7 +68,10 @@ function isURLish(v) { return /^https?:\/\/\S+$/i.test(String(v ?? "").trim()); 
 
 function apiBase(provider, auth) {
   const said = String(meta(auth, "endpoint") ?? provider?.endpoint ?? "").trim();
-  if (isURLish(said)) return `${said.replace(/\/+$/, "")}/v1`;
+  if (isURLish(said)) {
+    const root = said.replace(/\/+$/, "");
+    return /\/v1$/i.test(root) ? root : `${root}/v1`;
+  }
   const base = String(meta(auth, "apiBase") ?? "").trim();
   return base ? base.replace(/\/+$/, "") : `${ENDPOINT}/v1`;
 }
