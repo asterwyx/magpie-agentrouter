@@ -140,6 +140,51 @@ test("login accepts a valid API Key whose account has no models", async t => {
   assert.equal(result.key, credentials.apiKey);
 });
 
+test("login rejects a model list larger than the account response bound", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const items = Array.from({ length: 3000 }, (_, index) => ({ id: `fixture-model-${index}` }));
+  const body = JSON.stringify({ data: items });
+  assert.ok(Buffer.byteLength(body) > 64 * 1024);
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/user/login") return Response.json({ success: true, data: { id: 42 } });
+    if (url.pathname === "/api/user/self") return Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } });
+    if (url.pathname === "/v1/models") return new Response(body, { headers: { "content-type": "application/json" } });
+    assert.fail("unexpected request " + url);
+  };
+  const result = await (await plugin()).auth.methods[0].authorize(credentials);
+  assert.equal(result.type, "failed");
+  assert.match(result.error, /模型 API Key 验证/);
+  assert.match(result.error, /格式无法确认/);
+});
+
+test("login cancels while reading the model list", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let requested;
+  const modelRequested = new Promise(resolve => { requested = resolve; });
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/user/login") return Response.json({ success: true, data: { id: 42 } });
+    if (url.pathname === "/api/user/self") return Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } });
+    if (url.pathname === "/v1/models") {
+      requested();
+      return new Response(new ReadableStream({ start() {} }), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    assert.fail("unexpected request " + url);
+  };
+  const controller = new AbortController();
+  const pending = (await plugin()).auth.methods[0].authorize(credentials, { signal: controller.signal });
+  await modelRequested;
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.type, "failed");
+  assert.match(result.error, /操作已取消/);
+});
+
 test("the domestic-site button keeps login and the token check on the selected site", async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
