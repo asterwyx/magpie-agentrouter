@@ -6,6 +6,9 @@ import { buildModelCatalog, MODELS_DEV_BASE_URL, PRICING_FALLBACK, enrichModel }
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
+function isAgentRouterProvider(id) {
+  return id === PROVIDER || (typeof id === "string" && id.startsWith(`${PROVIDER}-`));
+}
 // Match Magpie's Codex CLI header preset exactly. These headers are always
 // sent on model requests; there is no option to omit or replace them.
 const DEFAULT_HEADERS = {
@@ -263,7 +266,7 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
     },
     provider: { id: PROVIDER, models: (provider, context) => modelsOf(provider, context) },
     "chat.headers": async (input, output) => {
-      if (input?.model?.providerID !== PROVIDER && input?.provider?.info?.id !== PROVIDER) return;
+      if (!isAgentRouterProvider(input?.model?.providerID) && !isAgentRouterProvider(input?.provider?.info?.id)) return;
       if (input.sessionID) output.headers["x-session-id"] = input.sessionID;
     },
   };
