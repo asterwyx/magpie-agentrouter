@@ -257,6 +257,29 @@ export async function tokenBalanceWithFallback(primary, alternate, auth, signal)
   return tokenBalance(alternate, auth, signal);
 }
 
+// Model keys are checked against the same account endpoint that later lists
+// models. An empty list is valid: the key works and the account has no models.
+async function verifyModelKey(base, key, signal) {
+  const deadline = AbortSignal.timeout(30_000);
+  const combined = signal ? AbortSignal.any([deadline, signal]) : deadline;
+  try {
+    if (signal?.aborted) return { ok: false, why: "cancelled" };
+    const response = await fetch(`${base}/v1/models`, {
+      headers: { Accept: "application/json", Authorization: `Bearer ${key}` },
+      redirect: "manual", signal: combined,
+    });
+    if (signal?.aborted) return { ok: false, why: "cancelled" };
+    if (!response.ok) {
+      return { ok: false, why: [401, 403].includes(response.status) ? "rejected-key" : "upstream" };
+    }
+    const json = await response.json();
+    if (!Array.isArray(json?.data)) return { ok: false, why: "invalid-response" };
+    return { ok: true, models: json.data };
+  } catch {
+    return { ok: false, why: signal?.aborted ? "cancelled" : "network" };
+  }
+}
+
 export function accountError(why, operation) {
   const reasons = {
     "missing-password": "缺少账号或密码，请重新填写登录信息",
@@ -268,6 +291,7 @@ export function accountError(why, operation) {
     verification: "站点要求二次验证，插件不会打开浏览器或绕过验证",
     identity: "凭据对应的账号不一致，请核对账号与系统访问令牌",
     rejected: "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌",
+    "rejected-key": "站点拒绝了 API Key，请核对填写的模型 API Key",
     captcha: "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码",
     cancelled: "操作已取消",
     network: "网络请求失败或超时",
@@ -323,6 +347,8 @@ export async function authorizeAccount(inputs, site = "org", signal) {
   if (!balance.ok && balance.why !== "missing-quota") {
     return { type: "failed", error: accountError(balance.why, "系统访问令牌验证") };
   }
+  const models = await verifyModelKey(base, key, signal);
+  if (!models.ok) return { type: "failed", error: accountError(models.why, "模型 API Key 验证") };
   return { type: "success", key, metadata };
 }
 

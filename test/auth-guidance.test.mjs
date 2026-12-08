@@ -6,6 +6,7 @@ import { ACCOUNT_PROMPTS } from "../src/account.mjs";
 const inputs = { username: "fixture-user", password: " fixture-password ", apiKey: "sk-fixture", accessToken: "fixture-token" };
 const login = (data = { id: 42, checked_in: true }) => Response.json({ success: true, data });
 const user = (data = { id: 42, quota: 1, used_quota: 2 }) => Response.json({ success: true, data });
+const models = () => Response.json({ data: [{ id: "fixture-model" }] });
 async function stub(t, responses) {
   const original = globalThis.fetch, calls = [];
   t.after(() => { globalThis.fetch = original; });
@@ -89,7 +90,7 @@ for (const [name, responses] of [
 });
 
 test("valid fields preserve password whitespace and store each secret in its intended place", async t => {
-  const { methods, calls } = await stub(t, [login(), user()]);
+  const { methods, calls } = await stub(t, [login(), user(), models()]);
   const result = await methods[0].authorize(inputs);
   assert.equal(result.type, "success");
   assert.equal(JSON.parse(calls[0].init.body).password, inputs.password);
@@ -101,7 +102,7 @@ test("valid fields preserve password whitespace and store each secret in its int
 });
 
 test("a missing quota record does not fabricate balance or reject an identity-verified token", async t => {
-  const { methods } = await stub(t, [login(), user({ id: 42 })]);
+  const { methods } = await stub(t, [login(), user({ id: 42 }), models()]);
   assert.equal((await methods[0].authorize(inputs)).type, "success");
 });
 
