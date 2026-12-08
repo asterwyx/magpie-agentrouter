@@ -31,6 +31,7 @@ test("four answers complete login, models, balance and password check-in without
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
   const calls = [];
+  let authorizing = false;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input)), headers = new Headers(init.headers);
     const catalog = modelsDevResponse(url);
@@ -57,7 +58,7 @@ test("four answers complete login, models, balance and password check-in without
     if (url.pathname === "/v1/models") {
       assert.equal(headers.get("authorization"), "Bearer " + credentials.apiKey);
       assert.equal(headers.has("new-api-user"), false);
-      for (const [name, value] of Object.entries(codexHeaders)) assert.equal(headers.get(name), value);
+      if (!authorizing) for (const [name, value] of Object.entries(codexHeaders)) assert.equal(headers.get(name), value);
       return Response.json({ data: [{ id: "fixture-model", context_length: 8192, max_output_tokens: 2048, reasoning: true }] });
     }
     if (url.pathname === "/v1/responses") {
@@ -68,7 +69,9 @@ test("four answers complete login, models, balance and password check-in without
     assert.fail("unexpected request: " + url.pathname);
   };
   const p = await plugin({ magpie: {} });
+  authorizing = true;
   const saved = await p.auth.methods[0].authorize(credentials);
+  authorizing = false;
   assert.equal(saved.type, "success");
   assert.equal(saved.key, credentials.apiKey);
   assert.equal(saved.metadata.userId, "42");
@@ -87,7 +90,7 @@ test("four answers complete login, models, balance and password check-in without
   assert.equal((await p.auth.checkin(async () => auth, {})).outcome, "claimed");
   const loader = await p.auth.loader(async () => auth, {});
   assert.equal((await loader.fetch("https://agentrouter.org/v1/responses", { method: "POST", body: "{}" })).status, 200);
-  assert.deepEqual(calls.map(c => c.path), ["/api/user/login", "/api/user/self", "/api/pricing", "/v1/models", "/api/user/self", "/api/user/login", "/v1/responses"]);
+  assert.deepEqual(calls.map(c => c.path), ["/api/user/login", "/api/user/self", "/v1/models", "/api/pricing", "/v1/models", "/api/user/self", "/api/user/login", "/v1/responses"]);
 });
 
 test("model headers always use Magpie's Codex CLI preset", () => {
@@ -98,6 +101,43 @@ test("model headers always use Magpie's Codex CLI preset", () => {
   assert.equal(headers.originator, codexHeaders.originator);
   assert.equal(headers.version, codexHeaders.version);
   assert.equal(headers["X-Fixture"], "keep");
+});
+
+test("login rejects an API Key the model endpoint refuses", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push({ url, init });
+    if (url.pathname === "/api/user/login") return Response.json({ success: true, data: { id: 42 } });
+    if (url.pathname === "/api/user/self") return Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } });
+    if (url.pathname === "/v1/models") {
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + credentials.apiKey);
+      return Response.json({ error: { message: "fixture-secret" } }, { status: 401 });
+    }
+    assert.fail("unexpected request " + url);
+  };
+  const result = await (await plugin()).auth.methods[0].authorize(credentials);
+  assert.equal(result.type, "failed");
+  assert.match(result.error, /API Key/);
+  assert.equal(JSON.stringify(result).includes("fixture-secret"), false);
+  assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/v1/models"]);
+});
+
+test("login accepts a valid API Key whose account has no models", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/user/login") return Response.json({ success: true, data: { id: 42 } });
+    if (url.pathname === "/api/user/self") return Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } });
+    if (url.pathname === "/v1/models") return Response.json({ data: [] });
+    assert.fail("unexpected request " + url);
+  };
+  const result = await (await plugin()).auth.methods[0].authorize(credentials);
+  assert.equal(result.type, "success");
+  assert.equal(result.key, credentials.apiKey);
 });
 
 test("the domestic-site button keeps login and the token check on the selected site", async t => {
@@ -114,6 +154,10 @@ test("the domestic-site button keeps login and the token check on the selected s
       assert.equal(new Headers(init.headers).get("Authorization"), credentials.accessToken);
       return Response.json({ success: true, data: { id: 73, quota: 100, used_quota: 0 } });
     }
+    if (url.pathname === "/v1/models") {
+      assert.equal(new Headers(init.headers).get("Authorization"), "Bearer " + credentials.apiKey);
+      return Response.json({ data: [{ id: "fixture-model" }] });
+    }
     assert.fail("unexpected domestic request " + url.pathname);
   };
   const p = await plugin();
@@ -122,7 +166,7 @@ test("the domestic-site button keeps login and the token check on the selected s
   assert.equal(result.metadata.site, "air");
   assert.equal(result.metadata.apiBase, "https://ps.air-outer.com/v1");
   assert.equal(result.metadata.userId, "73");
-  assert.deepEqual(hosts, ["https://ps.air-outer.com", "https://ps.air-outer.com"]);
+  assert.deepEqual(hosts, ["https://ps.air-outer.com", "https://ps.air-outer.com", "https://ps.air-outer.com"]);
 });
 
 test("domestic login falls back to the international site when its token check is unavailable", async t => {
@@ -139,6 +183,9 @@ test("domestic login falls back to the international site when its token check i
     if (url.pathname === "/api/user/self" && url.origin === "https://agentrouter.org") {
       return Response.json({ success: true, data: { id: 73, quota: 100, used_quota: 0 } });
     }
+    if (url.pathname === "/v1/models" && url.origin === "https://ps.air-outer.com") {
+      return Response.json({ data: [{ id: "fixture-model" }] });
+    }
     assert.fail("unexpected request " + url);
   };
   const result = await (await plugin()).auth.methods[1].authorize(credentials);
@@ -148,6 +195,7 @@ test("domestic login falls back to the international site when its token check i
     "https://ps.air-outer.com",
     "https://ps.air-outer.com",
     "https://agentrouter.org",
+    "https://ps.air-outer.com",
   ]);
 });
 

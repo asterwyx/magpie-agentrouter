@@ -41,6 +41,10 @@ test("blank API Key and system token are provisioned from the login session", as
       return tokens([{ id: 7, name: "magpie", status: 1, expired_time: -1, key: "fixture-model-key" }]);
     }
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-derived-access") return balance();
+    if (url.pathname === "/v1/models") {
+      assert.equal(headers.get("authorization"), "Bearer sk-fixture-model-key");
+      return Response.json({ data: [{ id: "fixture-model" }] });
+    }
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
@@ -53,6 +57,7 @@ test("blank API Key and system token are provisioned from the login session", as
     "/api/user/self",
     "/api/token/?p=0",
     "/api/user/self",
+    "/v1/models",
   ]);
 });
 
@@ -64,12 +69,13 @@ test("blank API Key uses an existing magpie token", async t => {
       return tokens([{ id: 7, name: "magpie", status: 1, expired_time: -1, key: "fixture-model-key" }]);
     }
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-provided-access") return balance();
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] });
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
   assert.equal(result.key, "sk-fixture-model-key");
   assert.equal(result.metadata.accessToken, "fixture-provided-access");
-  assert.deepEqual(calls.map(c => c.url.pathname + c.url.search), ["/api/user/login", "/api/token/?p=0", "/api/user/self"]);
+  assert.deepEqual(calls.map(c => c.url.pathname + c.url.search), ["/api/user/login", "/api/token/?p=0", "/api/user/self", "/v1/models"]);
 });
 
 test("blank system token is read from the login session", async t => {
@@ -77,12 +83,13 @@ test("blank system token is read from the login session", async t => {
     if (url.pathname === "/api/user/login") return login();
     if (url.pathname === "/api/user/self" && headers.has("cookie")) return self("fixture-derived-access");
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-derived-access") return balance();
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] });
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
   assert.equal(result.key, "sk-fixture-provided");
   assert.equal(result.metadata.accessToken, "fixture-derived-access");
-  assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/api/user/self"]);
+  assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/api/user/self", "/v1/models"]);
 });
 
 test("a missing system token is created from the login session", async t => {
@@ -96,12 +103,13 @@ test("a missing system token is created from the login session", async t => {
       return Response.json({ success: true, message: "", data: "fixture-created-access" });
     }
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-created-access") return balance();
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] });
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
   assert.equal(result.key, "sk-fixture-provided");
   assert.equal(result.metadata.accessToken, "fixture-created-access");
-  assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/api/user/token", "/api/user/self"]);
+  assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/api/user/token", "/api/user/self", "/v1/models"]);
 });
 
 test("blank API Key and system token are both created when neither exists", async t => {
@@ -121,6 +129,7 @@ test("blank API Key and system token are both created when neither exists", asyn
       return Response.json({ success: true, message: "" });
     }
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-created-access") return balance();
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] });
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
@@ -129,7 +138,7 @@ test("blank API Key and system token are both created when neither exists", asyn
   assert.equal(listCalls, 2);
   assert.deepEqual(calls.map(c => c.url.pathname + c.url.search), [
     "/api/user/login", "/api/user/self", "/api/user/token",
-    "/api/token/?p=0", "/api/token/", "/api/token/?p=0", "/api/user/self",
+    "/api/token/?p=0", "/api/token/", "/api/token/?p=0", "/api/user/self", "/v1/models",
   ]);
 });
 
@@ -162,13 +171,14 @@ test("a missing magpie token is created and its key is prefixed with sk-", async
       return Response.json({ success: true, message: "" });
     }
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-derived-access") return balance();
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] });
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
   assert.equal(result.key, "sk-fixture-created-key");
   assert.equal(listCalls, 2);
   assert.deepEqual(calls.map(c => c.url.pathname + c.url.search), [
-    "/api/user/login", "/api/user/self", "/api/token/?p=0", "/api/token/", "/api/token/?p=0", "/api/user/self",
+    "/api/user/login", "/api/user/self", "/api/token/?p=0", "/api/token/", "/api/token/?p=0", "/api/user/self", "/v1/models",
   ]);
 });
 
@@ -178,6 +188,7 @@ test("a masked token key is fetched in full", async t => {
     if (url.pathname === "/api/token/") return tokens([{ id: 7, name: "magpie", status: 1, expired_time: -1, key: "mag***ter" }]);
     if (url.pathname === "/api/token/7/key") return Response.json({ success: true, data: { key: "fixture-full-key" } });
     if (url.pathname === "/api/user/self" && headers.get("authorization") === "fixture-provided-access") return balance();
+    if (url.pathname === "/v1/models") return Response.json({ data: [{ id: "fixture-model" }] });
     assert.fail("unexpected request " + url);
   });
   assert.equal(result.type, "success");
