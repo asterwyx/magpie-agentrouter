@@ -65,7 +65,9 @@ export const PRICING_FALLBACK = [
 ];
 
 export function enrichModel(model, pricing = {}, catalog = new Map()) {
-  const id = String(model?.id ?? model?.name ?? model?.model_name ?? pricing?.model_name ?? "");
+  // A display name is never the model ID when a machine ID is present; using
+  // "GPT-6.2 Sol" here would bypass the gpt-* protocol default below.
+  const id = String(model?.id ?? model?.model_name ?? model?.name ?? pricing?.model_name ?? "");
   if (!id) return null;
   const meta = catalog instanceof Map ? catalog.get(id.toLowerCase()) ?? {} : catalog?.[id] ?? {};
   const result = { ...meta, name: model?.name ?? model?.display_name ?? meta.name ?? id };
