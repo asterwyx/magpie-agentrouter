@@ -295,6 +295,30 @@ test("empty or failed account model lists never fall back to declared model IDs"
   }
 });
 
+test("declared fallback models keep the protocol used by the unauthenticated snapshot path", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async input => {
+    const target = new URL(input);
+    const catalog = modelsDevResponse(target);
+    if (catalog) return catalog;
+    assert.equal(target.pathname, "/api/pricing");
+    return Response.json({ success: true, data: PRICING_FALLBACK });
+  };
+  const p = await plugin();
+  const cfg = {};
+  await p.config(cfg);
+  const declared = cfg.provider.agentrouter.models;
+  const served = await p.provider.models({}, { auth: null });
+  assert.deepEqual(Object.keys(declared), PRICING_FALLBACK.map(m => m.model_name));
+  for (const { model_name } of PRICING_FALLBACK) {
+    assert.equal(declared[model_name].provider.npm, "@ai-sdk/openai");
+    assert.equal(served[model_name].api.npm, "@ai-sdk/openai");
+    assert.equal(declared[model_name].provider.npm, served[model_name].api.npm);
+    assert.equal(served[model_name].api.url, "https://agentrouter.org/v1");
+  }
+});
+
 test("models.dev catalog stays on the documented opencode mirror", () => {
   assert.equal(MODELS_DEV_BASE_URL, "https://models.opencode.ai");
 });
