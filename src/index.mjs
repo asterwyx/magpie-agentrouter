@@ -17,7 +17,6 @@ const DEFAULT_HEADERS = {
   version: "0.167.0",
   Accept: "application/json",
 };
-const DECLARED_MODELS = Object.fromEntries(PRICING_FALLBACK.map(m => [m.model_name, m.name ?? m.model_name]));
 const catalogClient = Models.make({ baseUrl: MODELS_DEV_BASE_URL });
 
 // Compatibility helpers for existing endpoint/header metadata. Authentication
@@ -276,5 +275,5 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
 };
 
 export default AgentRouterAuthPlugin;
-export const _internal = { PROVIDER, SITES, DEFAULT_HEADERS, DECLARED_MODELS,
+export const _internal = { PROVIDER, SITES, DEFAULT_HEADERS,
   parseHeaders, headersOf, applyHeaders, apiBase, siteBase, isURLish, declaredModels };
