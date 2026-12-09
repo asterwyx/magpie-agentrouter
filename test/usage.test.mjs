@@ -109,6 +109,7 @@ test("missing management token or ID makes no request", async t => {
 });
 
 test("endpoint compatibility and declared models are preserved", () => {
+  assert.equal("DECLARED_MODELS" in _internal, false);
   assert.equal(_internal.apiBase({}, { metadata: { endpoint: "sk-fixture" } }), "https://agentrouter.org/v1");
   assert.equal(_internal.apiBase({}, { metadata: { endpoint: "https://relay.test" } }), "https://relay.test/v1");
   assert.equal(_internal.apiBase({}, { metadata: { endpoint: "https://relay.test/v1" } }), "https://relay.test/v1");
