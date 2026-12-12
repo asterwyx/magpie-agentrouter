@@ -74,6 +74,12 @@ function apiBase(provider, auth) {
   const base = String(meta(auth, "apiBase") ?? "").trim();
   return base ? base.replace(/\/+$/, "") : `${ENDPOINT}/v1`;
 }
+function geminiBase(openAIBase) {
+  const root = String(openAIBase ?? "").replace(/\/+$/, "");
+  if (/\/v1beta$/i.test(root)) return root;
+  const trimmed = root.replace(/\/v1$/i, "");
+  return /\/v1beta$/i.test(trimmed) ? trimmed : `${trimmed}/v1beta`;
+}
 
 function siteBase(provider, auth) {
   // Existing metadata remains usable; new accounts keep an explicit trusted
@@ -114,6 +120,7 @@ function capabilityFlags(entry) {
 
 function modelsFrom(items, prices = new Map(),
   { openAIAPI = `${SITES.org.api}/v1`, anthropicAPI = SITES.org.site, catalog } = {}) {
+  const geminiAPI = geminiBase(openAIAPI);
   const out = {};
   for (const item of items ?? []) {
     const id = String(item?.id ?? item?.model_name ?? "");
@@ -124,7 +131,9 @@ function modelsFrom(items, prices = new Map(),
     out[id] = {
       id,
       name: source.name ?? id,
-      api: { id: item?.api_id ?? id, url: npm === "@ai-sdk/anthropic" ? anthropicAPI : openAIAPI, npm },
+      api: { id: item?.api_id ?? id,
+        url: npm === "@ai-sdk/anthropic" ? anthropicAPI
+          : npm === "@ai-sdk/google" ? geminiAPI : openAIAPI, npm },
       ...(source.description ? { description: source.description } : {}),
       ...(source.limit ? { limit: source.limit } : {}),
       capabilities: capabilityFlags(source),
