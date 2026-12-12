@@ -93,9 +93,11 @@ test("live models use per-model SDK protocols and the selected site's API roots"
       { model_name: "gpt-5.6-sol", supported_endpoint_types: ["openai"] },
       { model_name: "claude-opus-5", supported_endpoint_types: ["anthropic"] },
       { model_name: "deepseek-v4-flash", supported_endpoint_types: ["openai"] },
+      { model_name: "gemini-4-carbon", supported_endpoint_types: ["gemini", "openai"] },
     ] });
     if (target.pathname === "/v1/models") return Response.json({ data: [
       { id: "gpt-5.6-sol" }, { id: "claude-opus-5" }, { id: "deepseek-v4-flash" },
+      { id: "gemini-4-carbon" },
     ] });
     assert.fail("unexpected URL " + target.href);
   };
@@ -112,6 +114,8 @@ test("live models use per-model SDK protocols and the selected site's API roots"
   assert.deepEqual(Object.keys(models["claude-opus-5"].variants), ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(models["deepseek-v4-flash"].api.npm, "@ai-sdk/openai-compatible");
   assert.equal(models["deepseek-v4-flash"].api.url, "https://ps.air-outer.com/v1");
+  assert.equal(models["gemini-4-carbon"].api.npm, "@ai-sdk/google");
+  assert.equal(models["gemini-4-carbon"].api.url, "https://ps.air-outer.com/v1beta");
   assert.ok(requested.some(r => r.url === "https://ps.air-outer.com/api/pricing"));
   assert.ok(requested.some(r => r.url === "https://ps.air-outer.com/v1/models"));
 });
@@ -161,7 +165,17 @@ test("models missing from the plugin's old hand-written catalog get opencode met
   assert.deepEqual(Object.keys(model.variants), ["low", "medium", "high"]);
   assert.equal(model.capabilities.reasoning, true);
   assert.equal(model.capabilities.input.image, true);
-  assert.equal(model.api.npm, "@ai-sdk/openai-compatible");
+  assert.equal(model.api.npm, "@ai-sdk/google");
+  assert.equal(model.api.url, "https://agentrouter.org/v1beta");
+});
+
+test("a Gemini endpoint listing wins over chat completions, and chat alone stays chat", () => {
+  const native = enrichModel({ id: "gemini-4-carbon",
+    supported_endpoint_types: ["gemini", "openai"] }, {}, CATALOG);
+  assert.equal(native.provider.npm, "@ai-sdk/google");
+  const chat = enrichModel({ id: "gemini-4-carbon",
+    supported_endpoint_types: ["openai"] }, {}, CATALOG);
+  assert.equal(chat.provider.npm, "@ai-sdk/openai-compatible");
 });
 
 test("a catalog failure leaves capabilities unset but keeps the live model list", async t => {

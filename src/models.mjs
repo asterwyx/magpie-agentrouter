@@ -96,11 +96,16 @@ export function enrichModel(model, pricing = {}, catalog = new Map()) {
   const endpointTypes = result.endpoints ?? [];
   // "openai" covers both Chat Completions and Responses in AgentRouter's
   // pricing data, so it alone cannot choose between their SDK packages.
-  const endpointNpm = endpointTypes.length > 0 && !endpointTypes.includes("openai")
-    && endpointTypes.includes("anthropic") ? "@ai-sdk/anthropic" : undefined;
+  // A model listed for Gemini's own API is spoken to there even when the
+  // same price entry also lists chat completions: converting Gemini
+  // requests to chat can make the upstream request fail.
+  const endpointNpm = endpointTypes.includes("gemini") ? "@ai-sdk/google"
+    : endpointTypes.length > 0 && !endpointTypes.includes("openai")
+      && endpointTypes.includes("anthropic") ? "@ai-sdk/anthropic" : undefined;
   const defaultNpm = canonical.startsWith("openai/") || (!canonical && id.startsWith("gpt-")) ? "@ai-sdk/openai"
     : canonical.startsWith("anthropic/") ? "@ai-sdk/anthropic"
-      : endpointNpm ?? meta.provider?.npm ?? "@ai-sdk/openai-compatible";
+      : canonical.startsWith("google/") ? "@ai-sdk/google"
+        : endpointNpm ?? meta.provider?.npm ?? "@ai-sdk/openai-compatible";
   const provider = model?.provider && typeof model.provider === "object" ? model.provider : meta.provider;
   result.provider = {
     npm: provider?.npm ?? defaultNpm,
