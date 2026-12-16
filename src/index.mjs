@@ -3,6 +3,7 @@ import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
   tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
 import { Models } from "@opencode-ai/models";
 import { buildModelCatalog, MODELS_DEV_BASE_URL, PRICING_FALLBACK, enrichModel } from "./models.mjs";
+import { CLIENT_HEADERS } from "./headers.mjs";
 
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
@@ -11,12 +12,6 @@ function isAgentRouterProvider(id) {
 }
 // Match Magpie's Codex CLI header preset exactly. These headers are always
 // sent on model requests; there is no option to omit or replace them.
-const DEFAULT_HEADERS = {
-  "User-Agent": "codex_cli_rs/0.167.0 (Mac OS 26.6.0; arm64) Apple_Terminal/455",
-  originator: "codex_cli_rs",
-  version: "0.167.0",
-  Accept: "application/json",
-};
 const catalogClient = Models.make({ baseUrl: MODELS_DEV_BASE_URL });
 
 // Compatibility helpers for existing endpoint/header metadata. Authentication
@@ -60,7 +55,7 @@ function headersOf(provider, auth) {
       delete out[name];
     }
   }
-  return Object.assign(out, DEFAULT_HEADERS);
+  return Object.assign(out, CLIENT_HEADERS);
 }
 
 function isURLish(v) { return /^https?:\/\/\S+$/i.test(String(v ?? "").trim()); }
@@ -284,5 +279,5 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
 };
 
 export default AgentRouterAuthPlugin;
-export const _internal = { PROVIDER, SITES, DEFAULT_HEADERS,
+export const _internal = { PROVIDER, SITES, CLIENT_HEADERS,
   parseHeaders, headersOf, applyHeaders, apiBase, siteBase, isURLish, declaredModels };

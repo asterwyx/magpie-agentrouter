@@ -1,6 +1,8 @@
 // Account operations are deliberately separate from model requests.
 // Passwords only go to login; management tokens and model keys only go to
 // their own endpoints. A login session is used only when a field is blank.
+import { CLIENT_HEADERS } from "./headers.mjs";
+
 export const SITES = {
   org: { name: "AgentRouter", api: "https://agentrouter.org", site: "https://agentrouter.org" },
   air: { name: "AgentRouter (ps.air-outer.com)", api: "https://ps.air-outer.com", site: "https://ps.air-outer.com" },
@@ -265,12 +267,22 @@ async function verifyModelKey(base, key, signal) {
   try {
     if (signal?.aborted) return { ok: false, why: "cancelled" };
     const response = await fetch(`${base}/v1/models`, {
-      headers: { Accept: "application/json", Authorization: `Bearer ${key}` },
+      headers: { ...CLIENT_HEADERS, Authorization: `Bearer ${key}` },
       redirect: "manual", signal: combined,
     });
     if (signal?.aborted) return { ok: false, why: "cancelled" };
     if (!response.ok) {
-      return { ok: false, why: [401, 403].includes(response.status) ? "rejected-key" : "upstream" };
+      if (response.status === 401 || response.status === 403) {
+        const raw = await accountBody(response, combined);
+        if (raw !== null) {
+          try {
+            const json = JSON.parse(raw);
+            if (json?.error?.type === "unauthorized_client_error") return { ok: false, why: "rejected-client" };
+          } catch { /* The status can also come from a plain text gateway. */ }
+        }
+        return { ok: false, why: "rejected-key" };
+      }
+      return { ok: false, why: "upstream" };
     }
     const raw = await accountBody(response, combined);
     if (signal?.aborted) return { ok: false, why: "cancelled" };
@@ -295,6 +307,7 @@ export function accountError(why, operation) {
     verification: "站点要求二次验证，插件不会打开浏览器或绕过验证",
     identity: "凭据对应的账号不一致，请核对账号与系统访问令牌",
     rejected: "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌",
+    "rejected-client": "站点拒绝了客户端请求标识，请稍后重试",
     "rejected-key": "站点拒绝了 API Key，请核对填写的模型 API Key",
     captcha: "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码",
     cancelled: "操作已取消",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import plugin, { _internal } from "../src/index.mjs";
+import { CLIENT_HEADERS } from "../src/headers.mjs";
 import { modelsDevResponse } from "./fixtures/models-dev.mjs";
 
 const credentials = { username: "fixture-user", password: "fixture-password", apiKey: "sk-fixture-model", accessToken: "fixture-management" };
@@ -123,6 +124,49 @@ test("login rejects an API Key the model endpoint refuses", async t => {
   assert.match(result.error, /API Key/);
   assert.equal(JSON.stringify(result).includes("fixture-secret"), false);
   assert.deepEqual(calls.map(c => c.url.pathname), ["/api/user/login", "/api/user/self", "/v1/models"]);
+});
+
+test("model key verification sends the accepted client headers", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const requestHeaders = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/user/login") return Response.json({ success: true, data: { id: 42 } });
+    if (url.pathname === "/api/user/self") return Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } });
+    if (url.pathname === "/v1/models") return Response.json({ data: [] });
+    assert.fail("unexpected request " + url);
+  };
+  const fixture = globalThis.fetch;
+  const wrapped = async (input, init) => {
+    if (new URL(String(input)).pathname === "/v1/models") requestHeaders.push(new Headers(init.headers));
+    return fixture(input, init);
+  };
+  globalThis.fetch = wrapped;
+  const result = await (await plugin()).auth.methods[0].authorize(credentials);
+  assert.equal(result.type, "success");
+  assert.equal(requestHeaders.length, 1);
+  for (const [name, value] of Object.entries(CLIENT_HEADERS)) {
+    assert.equal(requestHeaders[0].get(name), value);
+  }
+});
+
+test("client rejection is not reported as an invalid API Key", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/user/login") return Response.json({ success: true, data: { id: 42 } });
+    if (url.pathname === "/api/user/self") return Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } });
+    if (url.pathname === "/v1/models") return Response.json({
+      error: { message: "unauthorized client detected", type: "unauthorized_client_error" },
+    }, { status: 401 });
+    assert.fail("unexpected request " + url);
+  };
+  const result = await (await plugin()).auth.methods[0].authorize(credentials);
+  assert.equal(result.type, "failed");
+  assert.match(result.error, /客户端请求标识/);
+  assert.doesNotMatch(result.error, /站点拒绝了 API Key/);
 });
 
 test("login accepts a valid API Key whose account has no models", async t => {
