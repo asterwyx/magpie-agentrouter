@@ -1,6 +1,6 @@
 import { explainResponse } from "./response.mjs";
 import { SITES, meta, ACCOUNT_PROMPTS, authorizeAccount, usableModelKey,
-  tokenBalanceWithFallback, passwordCheckin, accountError } from "./account.mjs";
+  tokenBalanceWithFallback, passwordCheckin, balanceError } from "./account.mjs";
 import { Models } from "@opencode-ai/models";
 import { buildModelCatalog, MODELS_DEV_BASE_URL, PRICING_FALLBACK, enrichModel } from "./models.mjs";
 import { CLIENT_HEADERS } from "./headers.mjs";
@@ -205,7 +205,7 @@ async function usageOf(getAuth, provider, context) {
   const alternate = primary === SITES.air.site ? SITES.org.site : SITES.air.site;
   const result = await tokenBalanceWithFallback(primary, alternate, auth, context?.signal);
   if (!result.ok) return {
-    error: accountError(result.why, "余额查询") + "；剩余额度未知。未使用密码或 API Key 回退查询。",
+    error: balanceError(result.why),
     windows: [], ...(result.why === "rejected" || result.why === "identity" ? { signIn: "expired" } : {}),
   };
   const bal = result.balance;
