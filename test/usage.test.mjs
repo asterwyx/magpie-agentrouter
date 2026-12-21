@@ -2,8 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import plugin, { _internal } from "../src/index.mjs";
 
+// Mirrors Magpie's internal/provider/quota_last.go passing regex. keepLast
+// reuses the last successful reading only when the plugin's error matches it.
+const MAGPIE_PASSING = /ClinePass limits couldn't be read|is due to be renewed|is still reading|asked again in a minute|not read yet|a setup-token can't read|doesn't read a saved account|rate.?limit|too many requests|429|internal server error|bad gateway|service unavailable|gateway timeout|deadline exceeded|timeout|timed out|connection (refused|reset)|no such host|network is unreachable|EOF|asks again|fetch failed|unable to connect|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP 5\d\d/i;
+
+// Mirrors the non-Claude branch of Magpie's keepLast for plugin providers.
+function keepLast(saved, reading) {
+  if (!reading.error) return reading;
+  if (!saved || !MAGPIE_PASSING.test(reading.error)) return reading;
+  return { ...saved, asOf: true, readError: reading.error };
+}
+
 const metadata = { username: "fixture-user", password: "fixture-password", accessToken: "fixture-token", userId: "42", cookie: "session=obsolete" };
-async function usage(t, response, auth = { key: "sk-fixture", metadata }, provider = {}, origins = ["https://agentrouter.org"]) {
+async function usage(t, response, auth = { key: "sk-fixture", metadata }, provider = {}, origins = ["https://agentrouter.org"], context = {}) {
   const original = globalThis.fetch, calls = [];
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = async (url, init) => {
@@ -19,7 +30,7 @@ async function usage(t, response, auth = { key: "sk-fixture", metadata }, provid
     if (current instanceof Error) throw current;
     return current;
   };
-  try { return { result: await (await plugin()).auth.usage(async () => auth, provider), calls }; }
+  try { return { result: await (await plugin()).auth.usage(async () => auth, provider, context), calls }; }
   finally { globalThis.fetch = original; }
 }
 
@@ -78,23 +89,41 @@ test("real zero balance stays zero", async t => {
   assert.equal(result.windows[0].used, 100);
 });
 
-for (const [name, response] of [
-  ["captcha", new Response("<html>" + metadata.accessToken)],
-  ["token rejection", Response.json({ success: false, message: metadata.accessToken })],
-  ["wrong account", Response.json({ success: true, data: { id: 99, quota: 1, used_quota: 1 } })],
-  ["missing identity", Response.json({ success: true, data: { quota: 1, used_quota: 1 } })],
-  ["missing quota", Response.json({ success: true, data: { id: 42 } })],
-  ["invalid quota", Response.json({ success: true, data: { id: 42, quota: null, used_quota: -1 } })],
-  ["HTTP failure", Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } }, { status: 500 })],
-  ["network", new Error(metadata.password)],
-]) test(name + " never falls back to another credential", async t => {
-  const siteFailure = ["captcha", "HTTP failure", "network"].includes(name);
+const failures = [
+  // name, response, { transient, siteFailure, signIn }
+  ["captcha", new Response("<html>" + metadata.accessToken), { transient: true, siteFailure: true }],
+  ["token rejection", Response.json({ success: false, message: metadata.accessToken }), { transient: false, siteFailure: false, signIn: "expired" }],
+  ["wrong account", Response.json({ success: true, data: { id: 99, quota: 1, used_quota: 1 } }), { transient: false, siteFailure: false, signIn: "expired" }],
+  ["missing identity", Response.json({ success: true, data: { quota: 1, used_quota: 1 } }), { transient: false, siteFailure: false, signIn: "expired" }],
+  ["missing quota", Response.json({ success: true, data: { id: 42 } }), { transient: true, siteFailure: false }],
+  ["invalid quota", Response.json({ success: true, data: { id: 42, quota: null, used_quota: -1 } }), { transient: true, siteFailure: false }],
+  ["HTTP failure", Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } }, { status: 500 }), { transient: true, siteFailure: true }],
+  ["upstream error with secret", Response.json({ success: false, message: metadata.accessToken }, { status: 502 }), { transient: true, siteFailure: true }],
+  ["invalid response", new Response("not json " + metadata.accessToken), { transient: true, siteFailure: true }],
+  ["network", new Error(metadata.password), { transient: true, siteFailure: true }],
+];
+
+for (const [name, response, { transient, siteFailure, signIn }] of failures) test(name + " never falls back to another credential", async t => {
   const { result, calls } = await usage(t, response, undefined, {}, siteFailure
     ? ["https://agentrouter.org", "https://ps.air-outer.com"]
     : ["https://agentrouter.org"]);
   assert.equal(result.balance, undefined);
   assert.deepEqual(result.windows, []);
-  assert.match(result.error, /剩余额度未知/);
+  assert.match(result.error, /余额查询失败/);
+  assert.equal(result.signIn, signIn);
+  assert.equal(MAGPIE_PASSING.test(result.error), transient);
+  const saved = { balance: "$150.00", windows: [{ name: "Balance" }] };
+  if (transient) {
+    assert.match(result.error, /本次未能读取最新余额/);
+    const kept = keepLast(saved, result);
+    assert.equal(kept.balance, "$150.00");
+    assert.equal(kept.error, undefined);
+    assert.equal(kept.asOf, true);
+    assert.equal(keepLast(null, result), result);
+  } else {
+    assert.match(result.error, /剩余额度未知/);
+    assert.equal(keepLast(saved, result), result);
+  }
   assert.equal(calls.length, siteFailure ? 2 : 1);
   for (const secret of [metadata.password, metadata.accessToken, metadata.cookie, "sk-fixture"]) assert.equal(result.error.includes(secret), false);
 });
@@ -103,9 +132,33 @@ test("missing management token or ID makes no request", async t => {
   for (const md of [{ username: metadata.username, password: metadata.password }, { accessToken: metadata.accessToken }]) {
     const { result, calls } = await usage(t, null, { key: "sk-fixture", metadata: md });
     assert.equal(calls.length, 0);
+    assert.equal(result.balance, undefined);
     assert.deepEqual(result.windows, []);
+    assert.equal(result.signIn, undefined);
     assert.match(result.error, /系统访问令牌|登录会话/);
+    assert.match(result.error, /剩余额度未知/);
+    assert.equal(MAGPIE_PASSING.test(result.error), false);
   }
+});
+
+test("cancelled balance read stays a hard error and is not cacheable", async t => {
+  const controller = new AbortController();
+  controller.abort();
+  const { result, calls } = await usage(t, null, undefined, {}, ["https://agentrouter.org"], { signal: controller.signal });
+  assert.equal(calls.length, 0);
+  assert.equal(result.balance, undefined);
+  assert.deepEqual(result.windows, []);
+  assert.equal(result.signIn, undefined);
+  assert.match(result.error, /操作已取消/);
+  assert.match(result.error, /剩余额度未知/);
+  assert.equal(MAGPIE_PASSING.test(result.error), false);
+});
+
+test("an untrusted configured site is never contacted and falls back only to the other trusted site", async t => {
+  const auth = { key: "sk-fixture", metadata: { ...metadata, siteURL: "https://untrusted.test" } };
+  const { result, calls } = await usage(t, balance(), auth, {}, ["https://ps.air-outer.com"]);
+  assert.equal(result.balance, "$150.00");
+  assert.deepEqual(calls, ["https://ps.air-outer.com/api/user/self"]);
 });
 
 test("endpoint compatibility and declared models are preserved", () => {

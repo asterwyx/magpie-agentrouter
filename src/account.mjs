@@ -338,27 +338,49 @@ async function verifyModelKey(base, key, signal) {
   }
 }
 
+const ACCOUNT_REASONS = {
+  "missing-password": "缺少账号或密码，请重新填写登录信息",
+  "missing-token": "无法读取或创建系统访问令牌，请填写或稍后重试",
+  "missing-key": "无法自动获取或创建名为 magpie 的模型 API Key，请填写 API Key 或稍后重试",
+  "missing-session": "登录会话不可用，无法自动获取 API Key 或系统访问令牌，请重试或填写对应字段",
+  "missing-id": "登录响应缺少用户 ID，不能确认账号身份",
+  "missing-quota": "系统访问令牌的余额接口没有返回有效额度字段",
+  verification: "站点要求二次验证，插件不会打开浏览器或绕过验证",
+  identity: "凭据对应的账号不一致，请核对账号与系统访问令牌",
+  rejected: "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌",
+  "rejected-client": "站点拒绝了客户端请求标识，请稍后重试",
+  "rejected-key": "站点拒绝了 API Key，请核对填写的模型 API Key",
+  captcha: "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码",
+  cancelled: "操作已取消",
+  network: "网络请求失败或超时",
+  upstream: "站点暂时不可用",
+  "invalid-response": "站点返回格式无法确认",
+  "untrusted-site": "账号凭据只能发送到 AgentRouter 国际站或国内站",
+};
+
 export function accountError(why, operation) {
-  const reasons = {
-    "missing-password": "缺少账号或密码，请重新填写登录信息",
-    "missing-token": "无法读取或创建系统访问令牌，请填写或稍后重试",
-    "missing-key": "无法自动获取或创建名为 magpie 的模型 API Key，请填写 API Key 或稍后重试",
-    "missing-session": "登录会话不可用，无法自动获取 API Key 或系统访问令牌，请重试或填写对应字段",
-    "missing-id": "登录响应缺少用户 ID，不能确认账号身份",
-    "missing-quota": "系统访问令牌的余额接口没有返回有效额度字段",
-    verification: "站点要求二次验证，插件不会打开浏览器或绕过验证",
-    identity: "凭据对应的账号不一致，请核对账号与系统访问令牌",
-    rejected: "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌",
-    "rejected-client": "站点拒绝了客户端请求标识，请稍后重试",
-    "rejected-key": "站点拒绝了 API Key，请核对填写的模型 API Key",
-    captcha: "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码",
-    cancelled: "操作已取消",
-    network: "网络请求失败或超时",
-    upstream: "站点暂时不可用",
-    "invalid-response": "站点返回格式无法确认",
-    "untrusted-site": "账号凭据只能发送到 AgentRouter 国际站或国内站",
-  };
-  return `AgentRouter：${operation}失败（${reasons[why] || "站点响应异常"}）`;
+  return `AgentRouter：${operation}失败（${ACCOUNT_REASONS[why] || "站点响应异常"}）`;
+}
+
+// Balance failures that say nothing about the credentials. Magpie's keepLast
+// (internal/provider/quota_last.go) reuses the last successful reading only
+// when the error matches its transient-error pattern, so include one of its
+// phrases. Hard failures (missing token/ID, rejected token, identity
+// mismatch, cancellation) stay unmarked and remain visible.
+const TRANSIENT_BALANCE_MARKERS = new Map([
+  ["network", "timeout"],
+  ["upstream", "service unavailable"],
+  ["captcha", "service unavailable"],
+  ["invalid-response", "service unavailable"],
+  ["untrusted-site", "service unavailable"],
+  ["missing-quota", "service unavailable"],
+]);
+
+export function balanceError(why) {
+  const marker = TRANSIENT_BALANCE_MARKERS.get(why);
+  const reason = ACCOUNT_REASONS[why] || "站点响应异常";
+  const suffix = marker ? "本次未能读取最新余额" : "剩余额度未知";
+  return `AgentRouter：余额查询失败（${reason}${marker ? `；${marker}` : ""}）；${suffix}。未使用密码或 API Key 回退查询。`;
 }
 
 export async function authorizeAccount(inputs, site = "org", signal) {
