@@ -39,13 +39,23 @@ test("four answers complete login, models, balance and password check-in without
     if (catalog) return catalog;
     calls.push({ path: url.pathname, init });
     assert.equal(url.origin, "https://agentrouter.org");
-    assert.equal(headers.has("cookie"), false);
+    if (url.pathname !== "/api/log/self") assert.equal(headers.has("cookie"), false);
     if (url.pathname === "/api/user/login") {
       assert.equal(init.method, "POST");
       assert.equal(init.redirect, "manual");
       assert.equal(headers.has("authorization"), false);
       assert.deepEqual(JSON.parse(init.body), { username: credentials.username, password: credentials.password });
-      return Response.json({ success: true, data: { id: 42, checked_in: true } });
+      return Response.json({ success: true, data: { id: 42, checked_in: true } },
+        { headers: { "set-cookie": "session=fixture-session; Path=/; HttpOnly" } });
+    }
+    if (url.pathname === "/api/log/self") {
+      assert.equal(url.search, "?p=1&page_size=20");
+      assert.equal(headers.get("cookie"), "session=fixture-session");
+      assert.equal(headers.get("new-api-user"), "42");
+      assert.equal(headers.has("authorization"), false);
+      return Response.json({ success: true, data: { items: [
+        { type: 4, content: "每日签到成功， 增加额度 $25 额度", created_at: Math.floor(Date.now() / 1000) },
+      ] } });
     }
     if (url.pathname === "/api/user/self") {
       assert.equal(headers.get("authorization"), credentials.accessToken);
@@ -88,10 +98,15 @@ test("four answers complete login, models, balance and password check-in without
   const usage = await p.auth.usage(async () => auth, {});
   assert.equal(usage.balance, "$150.00");
   assert.equal(usage.windows[0].used, 25);
-  assert.equal((await p.auth.checkin(async () => auth, {})).outcome, "claimed");
+  const checkin = await p.auth.checkin(async () => auth, {});
+  assert.equal(checkin.outcome, "claimed");
+  assert.equal(checkin.credit, 25);
   const loader = await p.auth.loader(async () => auth, {});
   assert.equal((await loader.fetch("https://agentrouter.org/v1/responses", { method: "POST", body: "{}" })).status, 200);
-  assert.deepEqual(calls.map(c => c.path), ["/api/user/login", "/api/user/self", "/v1/models", "/api/pricing", "/v1/models", "/api/user/self", "/api/user/login", "/v1/responses"]);
+  assert.deepEqual(calls.map(c => c.path), [
+    "/api/user/login", "/api/user/self", "/v1/models", "/api/pricing", "/v1/models",
+    "/api/user/self", "/api/user/login", "/api/log/self", "/v1/responses",
+  ]);
 });
 
 test("model headers always use Magpie's Codex CLI preset", () => {

@@ -75,10 +75,11 @@ async function requestJSON(url, init, signal, { allowEmptyData = false, allowStr
   let target;
   try { target = new URL(url); } catch { return { ok: false, why: "untrusted-site" }; }
   const tokenPath = target.pathname === "/api/token/";
+  const logPath = target.pathname === "/api/log/self" && target.search === "?p=1&page_size=20";
   const allowedPath = ["/api/user/login", "/api/user/self", "/api/user/token"].includes(target.pathname) || tokenPath ||
-    /^\/api\/token\/[1-9][0-9]*\/key$/.test(target.pathname);
+    /^\/api\/token\/[1-9][0-9]*\/key$/.test(target.pathname) || logPath;
   if (!Object.values(SITES).some(site => site.site === target.origin) || target.username || target.password ||
-      !allowedPath || (target.search && !tokenPath) || target.hash) {
+      !allowedPath || (target.search && !tokenPath && !logPath) || target.hash) {
     return { ok: false, why: "untrusted-site" };
   }
   try {
@@ -153,6 +154,47 @@ export async function passwordLogin(base, auth, signal) {
   const expected = numericId(meta(auth, "userId"));
   if (expected && expected !== id) return { ok: false, why: "identity" };
   return { ok: true, userId: id, checkedIn: result.data.checked_in, cookies: cookiesOf(result.headers) };
+}
+
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+const CHECKIN_REWARD = /每日签到成功\s*[，,]\s*增加额度\s*[$＄]\s*(\d+(?:\.\d{1,2})?)\s*额度/;
+
+function beijingDay(ms) {
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15 - BEIJING_OFFSET_MS) return "";
+  return new Date(ms + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function logTimestamp(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) return NaN;
+  return number < 1e12 ? number * 1000 : number;
+}
+
+function checkinReward(content) {
+  if (typeof content !== "string") return undefined;
+  const match = CHECKIN_REWARD.exec(content);
+  if (!match) return undefined;
+  const credit = Number(match[1]);
+  return Number.isFinite(credit) && credit > 0 ? credit : undefined;
+}
+
+async function checkinCredit(base, login, signal, now = Date.now()) {
+  if (!login.cookies || !numericId(login.userId)) return undefined;
+  const result = await requestJSON(`${base}/api/log/self?p=1&page_size=20`, {
+    headers: sessionHeaders(login.cookies, login.userId),
+  }, signal);
+  if (!result.ok) return undefined;
+  const items = Array.isArray(result.data?.items) ? result.data.items : [];
+  const today = beijingDay(now);
+  const records = items.filter(item => {
+    if (!item || Number(item.type) !== 4) return false;
+    const at = logTimestamp(item.created_at);
+    return Number.isFinite(at) && beijingDay(at) === today;
+  });
+  if (!records.length) return undefined;
+  const latest = records.reduce((current, item) =>
+    logTimestamp(item.created_at) > logTimestamp(current.created_at) ? item : current);
+  return checkinReward(latest.content);
 }
 
 async function sessionAccessToken(base, userId, cookie, signal) {
@@ -380,7 +422,16 @@ export async function passwordCheckin(base, auth, signal) {
       message: accountError(result.why, "签到"),
       ...(result.why === "rejected" ? { signIn: "expired" } : {}) };
   }
-  if (result.checkedIn === true) return { outcome: "claimed", message: "AgentRouter：登录成功，站点报告 checked_in=true（已签到）；新增额度和金额以站点账单为准" };
-  if (result.checkedIn === false) return { outcome: "done", message: "AgentRouter：登录成功，本次未新增签到额度（checked_in=false）" };
+  const credit = result.checkedIn === true || result.checkedIn === false
+    ? await checkinCredit(base, result, signal)
+    : undefined;
+  if (result.checkedIn === true) return { outcome: "claimed",
+    message: "AgentRouter：登录成功，站点报告 checked_in=true（已签到）" +
+      (credit === undefined ? "；新增额度和金额以站点账单为准" : `，新增额度 $${credit.toFixed(2)}`),
+    ...(credit === undefined ? {} : { credit }) };
+  if (result.checkedIn === false) return { outcome: "done",
+    message: "AgentRouter：登录成功，本次未新增签到额度（checked_in=false）" +
+      (credit === undefined ? "" : `，今日签到额度 $${credit.toFixed(2)}`),
+    ...(credit === undefined ? {} : { credit }) };
   return { outcome: "failed", message: "AgentRouter：登录成功但没有有效签到标记，无法确认额度发放" };
 }
