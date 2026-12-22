@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import plugin, { _internal } from "../src/index.mjs";
-
-// Mirrors Magpie's internal/provider/quota_last.go passing regex. keepLast
-// reuses the last successful reading only when the plugin's error matches it.
-const MAGPIE_PASSING = /ClinePass limits couldn't be read|is due to be renewed|is still reading|asked again in a minute|not read yet|a setup-token can't read|doesn't read a saved account|rate.?limit|too many requests|429|internal server error|bad gateway|service unavailable|gateway timeout|deadline exceeded|timeout|timed out|connection (refused|reset)|no such host|network is unreachable|EOF|asks again|fetch failed|unable to connect|ECONN[A-Z]+|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP 5\d\d/i;
+import { MAGPIE_PASSING } from "./fixtures/magpie-passing.mjs";
 
 // Mirrors the non-Claude branch of Magpie's keepLast for plugin providers.
 function keepLast(saved, reading) {
@@ -130,20 +127,20 @@ test("real zero balance stays zero", async t => {
 });
 
 const failures = [
-  // name, response, { transient, siteFailure, signIn }
-  ["captcha", new Response("<html>" + metadata.accessToken), { transient: true, siteFailure: true }],
-  ["token rejection", Response.json({ success: false, message: metadata.accessToken }), { transient: false, siteFailure: false, signIn: "expired" }],
-  ["wrong account", Response.json({ success: true, data: { id: 99, quota: 1, used_quota: 1 } }), { transient: false, siteFailure: false, signIn: "expired" }],
-  ["missing identity", Response.json({ success: true, data: { quota: 1, used_quota: 1 } }), { transient: false, siteFailure: false, signIn: "expired" }],
-  ["missing quota", Response.json({ success: true, data: { id: 42 } }), { transient: true, siteFailure: false }],
-  ["invalid quota", Response.json({ success: true, data: { id: 42, quota: null, used_quota: -1 } }), { transient: true, siteFailure: false }],
-  ["HTTP failure", Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } }, { status: 500 }), { transient: true, siteFailure: true }],
-  ["upstream error with secret", Response.json({ success: false, message: metadata.accessToken }, { status: 502 }), { transient: true, siteFailure: true }],
-  ["invalid response", new Response("not json " + metadata.accessToken), { transient: true, siteFailure: true }],
-  ["network", new Error(metadata.password), { transient: true, siteFailure: true }],
+  // name, response, { siteFailure, signIn, reason }
+  ["captcha", [new Response("<html>" + metadata.accessToken), new Response("<html>" + metadata.accessToken)], { siteFailure: true, reason: /验证码拦截/ }],
+  ["token rejection", Response.json({ success: false, message: metadata.accessToken }), { siteFailure: false, signIn: "expired", reason: /站点拒绝了凭据/ }],
+  ["wrong account", Response.json({ success: true, data: { id: 99, quota: 1, used_quota: 1 } }), { siteFailure: false, signIn: "expired", reason: /账号不一致/ }],
+  ["missing identity", Response.json({ success: true, data: { quota: 1, used_quota: 1 } }), { siteFailure: false, signIn: "expired", reason: /账号不一致/ }],
+  ["missing quota", Response.json({ success: true, data: { id: 42 } }), { siteFailure: false, reason: /有效额度字段/ }],
+  ["invalid quota", Response.json({ success: true, data: { id: 42, quota: null, used_quota: -1 } }), { siteFailure: false, reason: /有效额度字段/ }],
+  ["HTTP failure", [Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } }, { status: 500 }), Response.json({ success: true, data: { id: 42, quota: 1, used_quota: 1 } }, { status: 500 })], { siteFailure: true, reason: /站点暂时不可用/ }],
+  ["upstream error with secret", [Response.json({ success: false, message: metadata.accessToken }, { status: 502 }), Response.json({ success: false, message: metadata.accessToken }, { status: 502 })], { siteFailure: true, reason: /站点暂时不可用/ }],
+  ["invalid response", [new Response("not json " + metadata.accessToken), new Response("not json " + metadata.accessToken)], { siteFailure: true, reason: /格式无法确认/ }],
+  ["network", new Error(metadata.password), { siteFailure: true, reason: /网络请求失败或超时/ }],
 ];
 
-for (const [name, response, { transient, siteFailure, signIn }] of failures) test(name + " never falls back to another credential", async t => {
+for (const [name, response, { siteFailure, signIn, reason }] of failures) test(name + " never falls back to another credential", async t => {
   const { result, calls } = await usage(t, response, undefined, {}, siteFailure
     ? ["https://agentrouter.org", "https://ps.air-outer.com"]
     : ["https://agentrouter.org"]);
@@ -151,19 +148,16 @@ for (const [name, response, { transient, siteFailure, signIn }] of failures) tes
   assert.deepEqual(result.windows, []);
   assert.match(result.error, /余额查询失败/);
   assert.equal(result.signIn, signIn);
-  assert.equal(MAGPIE_PASSING.test(result.error), transient);
+  assert.match(result.error, reason);
+  assert.equal(MAGPIE_PASSING.test(result.error), true);
   const saved = { balance: "$150.00", windows: [{ name: "Balance" }] };
-  if (transient) {
-    assert.match(result.error, /本次未能读取最新余额/);
-    const kept = keepLast(saved, result);
-    assert.equal(kept.balance, "$150.00");
-    assert.equal(kept.error, undefined);
-    assert.equal(kept.asOf, true);
-    assert.equal(keepLast(null, result), result);
-  } else {
-    assert.match(result.error, /剩余额度未知/);
-    assert.equal(keepLast(saved, result), result);
-  }
+  assert.match(result.error, /本次未能读取最新余额/);
+  const kept = keepLast(saved, result);
+  assert.equal(kept.balance, "$150.00");
+  assert.equal(kept.error, undefined);
+  assert.equal(kept.asOf, true);
+  assert.equal(kept.readError, result.error);
+  assert.equal(keepLast(null, result), result);
   assert.equal(calls.length, siteFailure ? 2 : 1);
   for (const secret of [metadata.password, metadata.accessToken, metadata.cookie, "sk-fixture"]) assert.equal(result.error.includes(secret), false);
 });
@@ -176,12 +170,15 @@ test("missing management token or ID makes no request", async t => {
     assert.deepEqual(result.windows, []);
     assert.equal(result.signIn, undefined);
     assert.match(result.error, /系统访问令牌|登录会话/);
-    assert.match(result.error, /剩余额度未知/);
-    assert.equal(MAGPIE_PASSING.test(result.error), false);
+    assert.match(result.error, /本次未能读取最新余额/);
+    assert.equal(MAGPIE_PASSING.test(result.error), true);
+    const saved = { balance: "$150.00", windows: [{ name: "Balance" }] };
+    assert.equal(keepLast(saved, result).balance, "$150.00");
+    assert.equal(keepLast(null, result), result);
   }
 });
 
-test("cancelled balance read stays a hard error and is not cacheable", async t => {
+test("cancelled balance read carries a passing reason and reuses a saved reading", async t => {
   const controller = new AbortController();
   controller.abort();
   const { result, calls } = await usage(t, null, undefined, {}, ["https://agentrouter.org"], { signal: controller.signal });
@@ -190,8 +187,11 @@ test("cancelled balance read stays a hard error and is not cacheable", async t =
   assert.deepEqual(result.windows, []);
   assert.equal(result.signIn, undefined);
   assert.match(result.error, /操作已取消/);
-  assert.match(result.error, /剩余额度未知/);
-  assert.equal(MAGPIE_PASSING.test(result.error), false);
+  assert.match(result.error, /本次未能读取最新余额/);
+  assert.equal(MAGPIE_PASSING.test(result.error), true);
+  const saved = { balance: "$150.00", windows: [{ name: "Balance" }] };
+  assert.equal(keepLast(saved, result).balance, "$150.00");
+  assert.equal(keepLast(null, result), result);
 });
 
 test("an untrusted configured site is never contacted and falls back only to the other trusted site", async t => {
