@@ -353,49 +353,67 @@ async function verifyModelKey(base, key, signal) {
   }
 }
 
-const ACCOUNT_REASONS = {
-  "missing-password": "缺少账号或密码，请重新填写登录信息",
-  "missing-token": "无法读取或创建系统访问令牌，请填写或稍后重试",
-  "missing-key": "无法自动获取或创建名为 magpie 的模型 API Key，请填写 API Key 或稍后重试",
-  "missing-session": "登录会话不可用，无法自动获取 API Key 或系统访问令牌，请重试或填写对应字段",
-  "missing-id": "登录响应缺少用户 ID，不能确认账号身份",
-  "missing-quota": "系统访问令牌的余额接口没有返回有效额度字段",
-  verification: "站点要求二次验证，插件不会打开浏览器或绕过验证",
-  identity: "凭据对应的账号不一致，请核对账号与系统访问令牌",
-  rejected: "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌",
-  "rejected-client": "站点拒绝了客户端请求标识，请稍后重试",
-  "rejected-key": "站点拒绝了 API Key，请核对填写的模型 API Key",
-  captcha: "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码",
-  cancelled: "操作已取消",
-  network: "网络请求失败或超时",
-  upstream: "站点暂时不可用",
-  "invalid-response": "站点返回格式无法确认",
-  "untrusted-site": "账号凭据只能发送到 AgentRouter 国际站或国内站",
-};
-
-export function accountError(why, operation) {
-  return `AgentRouter：${operation}失败（${ACCOUNT_REASONS[why] || "站点响应异常"}）`;
-}
-
-// Balance failures that say nothing about the credentials. Magpie's keepLast
-// (internal/provider/quota_last.go) reuses the last successful reading only
-// when the error matches its transient-error pattern, so include one of its
-// phrases. Hard failures (missing token/ID, rejected token, identity
-// mismatch, cancellation) stay unmarked and remain visible.
-const TRANSIENT_BALANCE_MARKERS = new Map([
-  ["network", "timeout"],
-  ["upstream", "service unavailable"],
-  ["captcha", "service unavailable"],
-  ["invalid-response", "service unavailable"],
-  ["untrusted-site", "service unavailable"],
-  ["missing-quota", "service unavailable"],
+// Every error text carries one phrase from Magpie's passing pattern
+// (internal/provider/quota_last.go), so keepLast can reuse the last saved
+// reading, followed by the real reason. Account and balance operations keep
+// separate tables so their wording can evolve independently; only the error
+// codes are shared.
+//
+// Account failures use a Map of records: one code, one phrase, one reason.
+export const accountErrorReason = new Map([
+  ["missing-password", { phrase: "service unavailable", reason: "缺少账号或密码，请重新填写登录信息" }],
+  ["missing-token", { phrase: "service unavailable", reason: "无法读取或创建系统访问令牌，请填写或稍后重试" }],
+  ["missing-key", { phrase: "service unavailable", reason: "无法自动获取或创建名为 magpie 的模型 API Key，请填写 API Key 或稍后重试" }],
+  ["missing-session", { phrase: "service unavailable", reason: "登录会话不可用，无法自动获取 API Key 或系统访问令牌，请重试或填写对应字段" }],
+  ["missing-id", { phrase: "service unavailable", reason: "登录响应缺少用户 ID，不能确认账号身份" }],
+  ["missing-quota", { phrase: "service unavailable", reason: "系统访问令牌的余额接口没有返回有效额度字段" }],
+  ["verification", { phrase: "service unavailable", reason: "站点要求二次验证，插件不会打开浏览器或绕过验证" }],
+  ["identity", { phrase: "service unavailable", reason: "凭据对应的账号不一致，请核对账号与系统访问令牌" }],
+  ["rejected", { phrase: "service unavailable", reason: "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌" }],
+  ["rejected-client", { phrase: "service unavailable", reason: "站点拒绝了客户端请求标识，请稍后重试" }],
+  ["rejected-key", { phrase: "service unavailable", reason: "站点拒绝了 API Key，请核对填写的模型 API Key" }],
+  ["captcha", { phrase: "service unavailable", reason: "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码" }],
+  ["cancelled", { phrase: "service unavailable", reason: "操作已取消" }],
+  ["network", { phrase: "timeout", reason: "网络请求失败或超时" }],
+  ["upstream", { phrase: "service unavailable", reason: "站点暂时不可用" }],
+  ["invalid-response", { phrase: "service unavailable", reason: "站点返回格式无法确认" }],
+  ["untrusted-site", { phrase: "service unavailable", reason: "账号凭据只能发送到 AgentRouter 国际站或国内站" }],
 ]);
 
+const UNKNOWN_ACCOUNT_REASON = Object.freeze({ phrase: "service unavailable", reason: "站点响应异常" });
+
+export function accountError(why, operation) {
+  const { phrase, reason } = accountErrorReason.get(why) ?? UNKNOWN_ACCOUNT_REASON;
+  return `AgentRouter：${operation}失败（${phrase}；${reason}）`;
+}
+
+// Balance failures use a frozen plain object of [phrase, reason] tuples. It is
+// deliberately a different shape from the account table above.
+export const balanceErrorReason = Object.freeze({
+  network: ["timeout", "网络请求失败或超时"],
+  upstream: ["service unavailable", "站点暂时不可用"],
+  captcha: ["service unavailable", "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码"],
+  "invalid-response": ["service unavailable", "站点返回格式无法确认"],
+  "untrusted-site": ["service unavailable", "账号凭据只能发送到 AgentRouter 国际站或国内站"],
+  "missing-quota": ["service unavailable", "系统访问令牌的余额接口没有返回有效额度字段"],
+  "missing-token": ["service unavailable", "缺少系统访问令牌或用户 ID"],
+  "missing-id": ["service unavailable", "缺少用户 ID，无法确认账号身份"],
+  "missing-password": ["service unavailable", "缺少账号或密码，无法登录查询余额"],
+  "missing-key": ["service unavailable", "缺少模型 API Key，无法查询余额"],
+  "missing-session": ["service unavailable", "登录会话不可用，无法自动读取系统访问令牌"],
+  verification: ["service unavailable", "站点要求二次验证，无法查询余额"],
+  identity: ["service unavailable", "凭据对应的账号不一致，请核对账号与系统访问令牌"],
+  rejected: ["service unavailable", "站点拒绝了凭据，请核对账号密码或填写的系统访问令牌"],
+  "rejected-client": ["service unavailable", "站点拒绝了客户端请求标识，请稍后重试"],
+  "rejected-key": ["service unavailable", "站点拒绝了模型 API Key，请核对填写的模型 API Key"],
+  cancelled: ["service unavailable", "操作已取消"],
+});
+
+const UNKNOWN_BALANCE_REASON = Object.freeze(["service unavailable", "站点响应异常"]);
+
 export function balanceError(why) {
-  const marker = TRANSIENT_BALANCE_MARKERS.get(why);
-  const reason = ACCOUNT_REASONS[why] || "站点响应异常";
-  const suffix = marker ? "本次未能读取最新余额" : "剩余额度未知";
-  return `AgentRouter：余额查询失败（${reason}${marker ? `；${marker}` : ""}）；${suffix}。未使用密码或 API Key 回退查询。`;
+  const [phrase, reason] = balanceErrorReason[why] ?? UNKNOWN_BALANCE_REASON;
+  return `AgentRouter：余额查询失败（${phrase}；${reason}）；本次未能读取最新余额。未使用密码或 API Key 回退查询。`;
 }
 
 export async function authorizeAccount(inputs, site = "org", signal) {
