@@ -83,6 +83,46 @@ test("balance stops after one fallback when both sites fail", async t => {
   assert.equal(calls.length, 2);
 });
 
+test("captcha on the selected site stays transient when the fallback site refuses the same token", async t => {
+  const fallbackRefusals = [
+    Response.json({ success: false, message: metadata.accessToken }),
+    Response.json({ success: false, message: metadata.accessToken }, { status: 403 }),
+    Response.json({ success: true, data: { id: 99, quota: 1, used_quota: 1 } }),
+  ];
+  for (const fallback of fallbackRefusals) {
+    const { result, calls } = await usage(t, [new Response("<html>waf</html>"), fallback], undefined, {},
+      ["https://agentrouter.org", "https://ps.air-outer.com"]);
+    assert.equal(result.balance, undefined);
+    assert.deepEqual(result.windows, []);
+    assert.equal(result.signIn, undefined);
+    assert.match(result.error, /本次未能读取最新余额/);
+    assert.equal(MAGPIE_PASSING.test(result.error), true);
+    assert.equal(calls.length, 2);
+    const saved = { balance: "$150.00", windows: [{ name: "Balance" }] };
+    const kept = keepLast(saved, result);
+    assert.equal(kept.balance, "$150.00");
+    assert.equal(kept.asOf, true);
+    for (const secret of [metadata.password, metadata.accessToken, metadata.cookie, "sk-fixture"]) {
+      assert.equal(result.error.includes(secret), false);
+    }
+  }
+});
+
+test("a JSON verification refusal from the site is transient captcha, not a rejected token", async t => {
+  for (const message of ["请完成滑块验证", "Turnstile token 为空", "访问被 aliyun_waf 拦截"]) {
+    const refusal = () => Response.json({ success: false, message });
+    const { result, calls } = await usage(t, [refusal(), refusal()], undefined, {},
+      ["https://agentrouter.org", "https://ps.air-outer.com"]);
+    assert.equal(result.balance, undefined);
+    assert.equal(result.signIn, undefined);
+    assert.match(result.error, /验证码拦截/);
+    assert.match(result.error, /本次未能读取最新余额/);
+    assert.equal(MAGPIE_PASSING.test(result.error), true);
+    assert.equal(calls.length, 2);
+    assert.equal(result.error.includes(message), false);
+  }
+});
+
 test("real zero balance stays zero", async t => {
   const { result } = await usage(t, Response.json({ success: true, data: { id: 42, quota: 0, used_quota: 500000 } }));
   assert.equal(result.balance, "$0.00");
