@@ -69,6 +69,8 @@ function sessionHeaders(cookie, userId, extra = {}) {
   return { Accept: "application/json", Cookie: cookie, "New-Api-User": userId, ...extra };
 }
 
+const CAPTCHA_REFUSAL = /(?:captcha|turnstile|验证码|人机验证|滑块|访问验证|aliyun_waf)/i;
+
 async function requestJSON(url, init, signal, { allowEmptyData = false, allowStringData = false } = {}) {
   const deadline = AbortSignal.timeout(30_000);
   const combined = signal ? AbortSignal.any([deadline, signal]) : deadline;
@@ -94,6 +96,13 @@ async function requestJSON(url, init, signal, { allowEmptyData = false, allowStr
     let data;
     try { data = JSON.parse(raw); } catch {
       return { ok: false, why: /^\s*</.test(raw) ? "captcha" : "invalid-response" };
+    }
+    // New API answers success:false both for a refused token and for a
+    // site-side verification prompt. The message is only inspected locally,
+    // never echoed, so a captcha refusal stays transient instead of looking
+    // like a credential rejection.
+    if (data?.success !== true && typeof data?.message === "string" && CAPTCHA_REFUSAL.test(data.message)) {
+      return { ok: false, why: "captcha" };
     }
     if (!response.ok) return { ok: false, why: [401, 403].includes(response.status) ? "rejected" : "upstream" };
     if (data?.success !== true) {
@@ -298,7 +307,13 @@ const BALANCE_FALLBACK_ERRORS = new Set([
 export async function tokenBalanceWithFallback(primary, alternate, auth, signal) {
   const first = await tokenBalance(primary, auth, signal);
   if (first.ok || signal?.aborted || primary === alternate || !BALANCE_FALLBACK_ERRORS.has(first.why)) return first;
-  return tokenBalance(alternate, auth, signal);
+  const second = await tokenBalance(alternate, auth, signal);
+  if (second.ok || second.why === "cancelled") return second;
+  // The alternate site is only a fallback: a credential-side failure there
+  // (the token belongs to the selected site, or names another account) says
+  // nothing about the selected site's token. Keep the selected site's
+  // transient failure so Magpie's keepLast can reuse the saved balance.
+  return BALANCE_FALLBACK_ERRORS.has(second.why) ? second : first;
 }
 
 // Model keys are checked against the same account endpoint that later lists
