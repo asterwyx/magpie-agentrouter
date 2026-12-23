@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import plugin, { _internal } from "../src/index.mjs";
-import { CLIENT_HEADERS } from "../src/index.mjs";
+
+const { CLIENT_HEADERS } = _internal;
 import { modelsDevResponse } from "./fixtures/models-dev.mjs";
 
 const credentials = { username: "fixture-user", password: "fixture-password", apiKey: "sk-fixture-model", accessToken: "fixture-management" };

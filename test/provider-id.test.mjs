@@ -19,3 +19,12 @@ test("session header injection accepts the documented provider ID suffix", async
     assert.deepEqual(output.headers, {});
   }
 });
+
+test("every module function Magpie loads as a plugin factory returns hooks", async () => {
+  const input = { client: {}, project: {}, directory: ".", worktree: ".", $: () => {} };
+  for (const [name, value] of Object.entries(await import("../src/index.mjs"))) {
+    if (typeof value !== "function") continue;
+    const hooks = await value(input, {});
+    assert.equal(typeof hooks, "object", `${name} must return hooks when Magpie calls it as a plugin`);
+  }
+});

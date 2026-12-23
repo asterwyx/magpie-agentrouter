@@ -8,21 +8,21 @@ const SITES = {
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
 
-export const CLIENT_HEADERS = {
+const CLIENT_HEADERS = {
   "User-Agent": "codex_cli_rs/0.167.0 (Mac OS 26.6.0; arm64) Apple_Terminal/455",
   originator: "codex_cli_rs",
   version: "0.167.0",
   Accept: "application/json",
 };
 
-export const MODELS_DEV_BASE_URL = "https://models.opencode.ai";
+const MODELS_DEV_BASE_URL = "https://models.opencode.ai";
 
 const PROVIDER_PRIORITY = [
   "deepseek", "zhipuai", "moonshotai", "minimax", "alibaba",
   "openai", "anthropic", "google", "xai", "mistral",
 ];
 
-export const PRICING_FALLBACK = [
+const PRICING_FALLBACK = [
   { model_name: "gpt-6.2-astra", name: "GPT-6.2 Astra", supported_endpoint_types: ["openai"] },
   { model_name: "gpt-6.2-sol", name: "GPT-6.2 Sol", supported_endpoint_types: ["openai"] },
 ];
@@ -174,7 +174,7 @@ function providerRank(provider) {
   return rank === -1 ? PROVIDER_PRIORITY.length : rank;
 }
 
-export function buildModelCatalog(models, providers) {
+function buildModelCatalog(models, providers) {
   const catalog = new Map();
   const ranks = new Map();
   if (!models || typeof models !== "object") return catalog;
@@ -215,7 +215,7 @@ function variantsFromReasoning(meta) {
   return Object.keys(variants).length ? variants : undefined;
 }
 
-export function enrichModel(model, pricing = {}, catalog = new Map()) {
+function enrichModel(model, pricing = {}, catalog = new Map()) {
   const id = String(model?.id ?? model?.model_name ?? model?.name ?? pricing?.model_name ?? "");
   if (!id) return null;
   const meta = catalog instanceof Map ? catalog.get(id.toLowerCase()) ?? {} : catalog?.[id] ?? {};
@@ -369,7 +369,7 @@ async function modelsOf(provider, { auth } = {}) {
   }
 }
 
-export const ACCOUNT_PROMPTS = [
+const ACCOUNT_PROMPTS = [
   { type: "text", key: "username", message: "AgentRouter 账号",
     validate: value => required(value) ? undefined : "请输入有效的 AgentRouter 账号" },
   { type: "password", key: "password", message: "AgentRouter 密码（用于登录签到）",
@@ -572,7 +572,7 @@ async function verifyModelKey(base, key, signal) {
   }
 }
 
-export const accountErrorReason = new Map([
+const accountErrorReason = new Map([
   ["missing-password", { phrase: "service unavailable", reason: "缺少账号或密码，请重新填写登录信息" }],
   ["missing-token", { phrase: "service unavailable", reason: "无法读取或创建系统访问令牌，请填写或稍后重试" }],
   ["missing-key", { phrase: "service unavailable", reason: "无法自动获取或创建名为 magpie 的模型 API Key，请填写 API Key 或稍后重试" }],
@@ -594,7 +594,7 @@ export const accountErrorReason = new Map([
 
 const UNKNOWN_ACCOUNT_REASON = Object.freeze({ phrase: "service unavailable", reason: "站点响应异常" });
 
-export function accountError(why, operation) {
+function accountError(why, operation) {
   const { phrase, reason } = accountErrorReason.get(why) ?? UNKNOWN_ACCOUNT_REASON;
   return `AgentRouter：${operation}失败（${phrase}；${reason}）`;
 }
@@ -671,7 +671,7 @@ async function tokenBalanceWithFallback(primary, alternate, auth, signal) {
   return BALANCE_FALLBACK_ERRORS.has(second.why) ? second : first;
 }
 
-export const balanceErrorReason = Object.freeze({
+const balanceErrorReason = Object.freeze({
   network: ["timeout", "网络请求失败或超时"],
   upstream: ["service unavailable", "站点暂时不可用"],
   captcha: ["service unavailable", "接口被站点验证码拦截，插件不会打开浏览器或绕过验证码"],
@@ -693,7 +693,7 @@ export const balanceErrorReason = Object.freeze({
 
 const UNKNOWN_BALANCE_REASON = Object.freeze(["service unavailable", "站点响应异常"]);
 
-export function balanceError(why) {
+function balanceError(why) {
   const [phrase, reason] = balanceErrorReason[why] ?? UNKNOWN_BALANCE_REASON;
   return `AgentRouter：余额查询失败（${phrase}；${reason}）；本次未能读取最新余额。未使用密码或 API Key 回退查询。`;
 }
@@ -791,7 +791,7 @@ async function checkinOf(getAuth, provider, context) {
   return passwordCheckin(siteBase(provider, auth), auth, context?.signal);
 }
 
-export async function readCloneText(source, { maxBytes, timeoutMs, signal }) {
+async function readCloneText(source, { maxBytes, timeoutMs, signal }) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || signal?.aborted) return null;
   let reader, timer, abort;
@@ -1114,7 +1114,7 @@ async function inspectStream(res, retryAfterSeconds) {
 const inspectableResponse = value => value != null && typeof value === "object" &&
   typeof value.status === "number" && typeof value.headers?.get === "function";
 
-export async function explainResponse(res, { retryAfterSeconds } = {}) {
+async function explainResponse(res, { retryAfterSeconds } = {}) {
   if (!inspectableResponse(res)) return res;
   const waitSeconds = retrySeconds(retryAfterSeconds);
   const type = res.headers.get("content-type") ?? "";
@@ -1180,4 +1180,6 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
 
 export default AgentRouterAuthPlugin;
 export const _internal = { PROVIDER, SITES, CLIENT_HEADERS,
-  parseHeaders, headersOf, applyHeaders, apiBase, siteBase, isURLish, declaredModels };
+  parseHeaders, headersOf, applyHeaders, apiBase, siteBase, isURLish, declaredModels,
+  MODELS_DEV_BASE_URL, PRICING_FALLBACK, ACCOUNT_PROMPTS, accountError, accountErrorReason,
+  balanceError, balanceErrorReason, buildModelCatalog, enrichModel, readCloneText, explainResponse };

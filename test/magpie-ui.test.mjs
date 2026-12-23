@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { ACCOUNT_PROMPTS } from "../src/index.mjs";
-import { AgentRouterAuthPlugin } from "../src/index.mjs";
+import { AgentRouterAuthPlugin, _internal } from "../src/index.mjs";
+
+const { ACCOUNT_PROMPTS } = _internal;
 
 const siteLabels = ["AgentRouter 国际站（agentrouter.org）", "AgentRouter 国内站（ps.air-outer.com）"];
 const [internationalSite, domesticSite] = siteLabels;
