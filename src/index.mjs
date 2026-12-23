@@ -1,9 +1,5 @@
 import { Models } from "@opencode-ai/models";
 
-// ===========================================================================
-// Constants and configuration
-// ===========================================================================
-
 const SITES = {
   org: { name: "AgentRouter", api: "https://agentrouter.org", site: "https://agentrouter.org" },
   air: { name: "AgentRouter (ps.air-outer.com)", api: "https://ps.air-outer.com", site: "https://ps.air-outer.com" },
@@ -12,9 +8,6 @@ const SITES = {
 const PROVIDER = "agentrouter";
 const ENDPOINT = SITES.org.api;
 
-// AgentRouter requires Magpie's Codex CLI client preset for both model
-// requests and model-key verification. Account endpoints use their own
-// authentication headers and must not inherit this client identity.
 export const CLIENT_HEADERS = {
   "User-Agent": "codex_cli_rs/0.167.0 (Mac OS 26.6.0; arm64) Apple_Terminal/455",
   originator: "codex_cli_rs",
@@ -22,21 +15,13 @@ export const CLIENT_HEADERS = {
   Accept: "application/json",
 };
 
-// Model capability and thinking-tier metadata comes from the public models.dev
-// catalog mirrored at models.opencode.ai. The live AgentRouter model list still
-// decides what an account can use; this catalog only fills in metadata for
-// those live model IDs. Fields the catalog does not publish stay unset.
 export const MODELS_DEV_BASE_URL = "https://models.opencode.ai";
 
-// The catalog can list the same bare model ID under several providers. Prefer
-// the provider that publishes the model itself, matching magpie-uniontech.
 const PROVIDER_PRIORITY = [
   "deepseek", "zhipuai", "moonshotai", "minimax", "alibaba",
   "openai", "anthropic", "google", "xai", "mistral",
 ];
 
-// Last successful public pricing snapshot is a safe pre-login fallback. A
-// signed-in account's /v1/models list always decides what it actually serves.
 export const PRICING_FALLBACK = [
   { model_name: "gpt-6.2-astra", name: "GPT-6.2 Astra", supported_endpoint_types: ["openai"] },
   { model_name: "gpt-6.2-sol", name: "GPT-6.2 Sol", supported_endpoint_types: ["openai"] },
@@ -72,10 +57,6 @@ const BALANCE_FALLBACK_ERRORS = new Set([
   "network", "upstream", "captcha", "invalid-response", "untrusted-site",
 ]);
 
-// ===========================================================================
-// General utilities
-// ===========================================================================
-
 function isAgentRouterProvider(id) {
   return id === PROVIDER || (typeof id === "string" && id.startsWith(`${PROVIDER}-`));
 }
@@ -102,8 +83,6 @@ function modelKey(value) {
   return key ? (key.startsWith("sk-") ? key : `sk-${key}`) : "";
 }
 
-// Compatibility helpers for existing endpoint/header metadata. Authentication
-// headers are assigned by their own operation, never copied across purposes.
 function parseHeaders(text) {
   const out = {};
   for (const line of String(text ?? "").split(/\r?\n/)) {
@@ -136,8 +115,6 @@ function headersOf(provider, auth) {
     ...modelHeaders(provider),
     ...parseHeaders(provider?.headers), ...parseHeaders(meta(auth, "headers")),
   };
-  // The Codex preset is authoritative: custom metadata may add other
-  // headers, but cannot replace or omit these four.
   for (const name of Object.keys(out)) {
     if (/^(authorization|proxy-authorization|cookie|new-api-user|x-api-key|user-agent|originator|version|accept)$/i.test(name)) {
       delete out[name];
@@ -165,8 +142,6 @@ function geminiBase(openAIBase) {
 }
 
 function siteBase(provider, auth) {
-  // Existing metadata remains usable; new accounts keep an explicit trusted
-  // site, with no fifth sign-in question. The plugin option site can be air.
   const said = String(meta(auth, "siteURL") ?? provider?.siteURL ?? "").trim();
   if (said) return said.replace(/\/+$/, "");
   return (SITES[meta(auth, "site") ?? provider?.site] ?? SITES.org).site;
@@ -191,10 +166,6 @@ function cookiesOf(headers) {
 function sessionHeaders(cookie, userId, extra = {}) {
   return { Accept: "application/json", Cookie: cookie, "New-Api-User": userId, ...extra };
 }
-
-// ===========================================================================
-// Model catalog and enrichment
-// ===========================================================================
 
 const catalogClient = Models.make({ baseUrl: MODELS_DEV_BASE_URL });
 
@@ -245,8 +216,6 @@ function variantsFromReasoning(meta) {
 }
 
 export function enrichModel(model, pricing = {}, catalog = new Map()) {
-  // A display name is never the model ID when a machine ID is present; using
-  // "GPT-6.2 Sol" here would bypass the gpt-* protocol default below.
   const id = String(model?.id ?? model?.model_name ?? model?.name ?? pricing?.model_name ?? "");
   if (!id) return null;
   const meta = catalog instanceof Map ? catalog.get(id.toLowerCase()) ?? {} : catalog?.[id] ?? {};
@@ -274,11 +243,6 @@ export function enrichModel(model, pricing = {}, catalog = new Map()) {
   if (variants) result.variants = variants;
   const canonical = String(model?.canonical_model_id ?? meta.canonical_model_id ?? "");
   const endpointTypes = result.endpoints ?? [];
-  // "openai" covers both Chat Completions and Responses in AgentRouter's
-  // pricing data, so it alone cannot choose between their SDK packages.
-  // A model listed for Gemini's own API is spoken to there even when the
-  // same price entry also lists chat completions: converting Gemini
-  // requests to chat can make the upstream request fail.
   const endpointNpm = endpointTypes.includes("gemini") ? "@ai-sdk/google"
     : endpointTypes.length > 0 && !endpointTypes.includes("openai")
       && endpointTypes.includes("anthropic") ? "@ai-sdk/anthropic" : undefined;
@@ -396,8 +360,6 @@ async function modelsOf(provider, { auth } = {}) {
       pricesPromise,
       catalogPromise,
     ]);
-    // The account's own model list is authoritative. An empty or failed list
-    // means no models are known for this account; never fill in fallback IDs.
     if (!res.ok) return {};
     const json = await res.json();
     if (!Array.isArray(json?.data)) return {};
@@ -406,14 +368,6 @@ async function modelsOf(provider, { auth } = {}) {
     return {};
   }
 }
-
-// ===========================================================================
-// Account validation, login, and credential provisioning
-// ===========================================================================
-
-// Account operations are deliberately separate from model requests.
-// Passwords only go to login; management tokens and model keys only go to
-// their own endpoints. A login session is used only when a field is blank.
 
 export const ACCOUNT_PROMPTS = [
   { type: "text", key: "username", message: "AgentRouter 账号",
@@ -455,16 +409,11 @@ async function requestJSON(url, init, signal, { allowEmptyData = false, allowStr
     try { data = JSON.parse(raw); } catch {
       return { ok: false, why: /^\s*</.test(raw) ? "captcha" : "invalid-response" };
     }
-    // New API answers success:false both for a refused token and for a
-    // site-side verification prompt. The message is only inspected locally,
-    // never echoed, so a captcha refusal stays transient instead of looking
-    // like a credential rejection.
     if (data?.success !== true && typeof data?.message === "string" && CAPTCHA_REFUSAL.test(data.message)) {
       return { ok: false, why: "captcha" };
     }
     if (!response.ok) return { ok: false, why: [401, 403].includes(response.status) ? "rejected" : "upstream" };
     if (data?.success !== true) {
-      // Do not return upstream messages, which can echo submitted secrets.
       return { ok: false, why: data?.success === false ? "rejected" : "invalid-response" };
     }
     const value = data.data;
@@ -479,8 +428,6 @@ async function requestJSON(url, init, signal, { allowEmptyData = false, allowStr
   }
 }
 
-// Account replies have no streaming consumer: bound and cancel our own read,
-// rather than buffering an unbounded response or exposing its contents.
 async function accountBody(response, signal) {
   const reader = response.body?.getReader();
   if (!reader) return "";
@@ -531,8 +478,6 @@ async function sessionAccessToken(base, userId, cookie, signal) {
   if (!result.ok) return result;
   const token = text(result.data.access_token);
   if (tokenValid(token)) return { ok: true, token };
-  // The site creates the account's system access token on request. Only ask
-  // when the account has none, because this replaces an existing token.
   const created = await requestJSON(base + "/api/user/token", {
     headers: sessionHeaders(cookie, userId),
   }, signal, { allowStringData: true });
@@ -592,8 +537,6 @@ async function magpieModelKey(base, cookie, userId, signal) {
   return full.ok ? full : failure(full);
 }
 
-// Model keys are checked against the same account endpoint that later lists
-// models. An empty list is valid: the key works and the account has no models.
 async function verifyModelKey(base, key, signal) {
   const deadline = AbortSignal.timeout(30_000);
   const combined = signal ? AbortSignal.any([deadline, signal]) : deadline;
@@ -611,7 +554,7 @@ async function verifyModelKey(base, key, signal) {
           try {
             const json = JSON.parse(raw);
             if (json?.error?.type === "unauthorized_client_error") return { ok: false, why: "rejected-client" };
-          } catch { /* The status can also come from a plain text gateway. */ }
+          } catch {}
         }
         return { ok: false, why: "rejected-key" };
       }
@@ -629,13 +572,6 @@ async function verifyModelKey(base, key, signal) {
   }
 }
 
-// Every error text carries one phrase from Magpie's passing pattern
-// (internal/provider/quota_last.go), so keepLast can reuse the last saved
-// reading, followed by the real reason. Account and balance operations keep
-// separate tables so their wording can evolve independently; only the error
-// codes are shared.
-//
-// Account failures use a Map of records: one code, one phrase, one reason.
 export const accountErrorReason = new Map([
   ["missing-password", { phrase: "service unavailable", reason: "缺少账号或密码，请重新填写登录信息" }],
   ["missing-token", { phrase: "service unavailable", reason: "无法读取或创建系统访问令牌，请填写或稍后重试" }],
@@ -699,9 +635,6 @@ async function authorizeAccount(inputs, site = "org", signal) {
 
   const metadata = { site: selected, username, password, accessToken, userId: login.userId,
     ...(selected === "air" ? { apiBase: `${SITES.air.api}/v1` } : {}) };
-  // Check the token against the login identity without re-logging in.
-  // Prefer the selected site and fall back to the other trusted site only
-  // when that site is unavailable.
   const primary = SITES[selected].site;
   const alternate = selected === "air" ? SITES.org.site : SITES.air.site;
   const balance = await tokenBalanceWithFallback(primary, alternate, { metadata }, signal);
@@ -712,10 +645,6 @@ async function authorizeAccount(inputs, site = "org", signal) {
   if (!models.ok) return { type: "failed", error: accountError(models.why, "模型 API Key 验证") };
   return { type: "success", key, metadata };
 }
-
-// ===========================================================================
-// Balance and check-in
-// ===========================================================================
 
 async function tokenBalance(base, auth, signal) {
   const token = text(meta(auth, "accessToken"));
@@ -734,23 +663,14 @@ async function tokenBalance(base, auth, signal) {
   return { ok: true, balance: { quota, used, total: quota + used, name: result.data.username || "" } };
 }
 
-// Balance prefers the account's selected site. Only a site-side failure
-// falls back to the other trusted AgentRouter site with the same token;
-// credential rejection and identity mismatch stay on the site that answered.
 async function tokenBalanceWithFallback(primary, alternate, auth, signal) {
   const first = await tokenBalance(primary, auth, signal);
   if (first.ok || signal?.aborted || primary === alternate || !BALANCE_FALLBACK_ERRORS.has(first.why)) return first;
   const second = await tokenBalance(alternate, auth, signal);
   if (second.ok || second.why === "cancelled") return second;
-  // The alternate site is only a fallback: a credential-side failure there
-  // (the token belongs to the selected site, or names another account) says
-  // nothing about the selected site's token. Keep the selected site's
-  // transient failure so Magpie's keepLast can reuse the saved balance.
   return BALANCE_FALLBACK_ERRORS.has(second.why) ? second : first;
 }
 
-// Balance failures use a frozen plain object of [phrase, reason] tuples. It is
-// deliberately a different shape from the account table above.
 export const balanceErrorReason = Object.freeze({
   network: ["timeout", "网络请求失败或超时"],
   upstream: ["service unavailable", "站点暂时不可用"],
@@ -844,8 +764,6 @@ async function passwordCheckin(base, auth, signal) {
 async function usageOf(getAuth, provider, context) {
   const auth = await getAuth();
   if (!auth) return { windows: [] };
-  // Balance prefers the site selected for model roots and falls back to the
-  // other trusted AgentRouter site when that site is unavailable.
   const primary = siteBase(provider, auth);
   const alternate = primary === SITES.air.site ? SITES.org.site : SITES.air.site;
   const result = await tokenBalanceWithFallback(primary, alternate, auth, context?.signal);
@@ -873,12 +791,6 @@ async function checkinOf(getAuth, provider, context) {
   return passwordCheckin(siteBase(provider, auth), auth, context?.signal);
 }
 
-// ===========================================================================
-// Response diagnosis and stream handling
-// ===========================================================================
-
-// Inspect a clone without consuming the caller's Request or Response. A null
-// result means inspection was inconclusive; callers must preserve the original.
 export async function readCloneText(source, { maxBytes, timeoutMs, signal }) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 ||
       !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || signal?.aborted) return null;
@@ -905,15 +817,10 @@ export async function readCloneText(source, { maxBytes, timeoutMs, signal }) {
   finally {
     clearTimeout(timer);
     if (abort) signal?.removeEventListener("abort", abort);
-    // Tee cancellation can wait for the original consumer. Never await it.
     if (reader) void reader.cancel().catch(() => {});
   }
 }
 
-// Some relays commit HTTP 200 before they know whether a model can answer.
-// Inspect only the bounded SSE prelude, before any answer or tool call escapes.
-// Success (including its original bytes), unknown events, and late failures pass
-// through. Never retry here: magpie owns routing, the caller owns cancellation.
 const messageText = value => typeof value.message === "string" && value.message
   ? value.message : typeof value.msg === "string" ? value.msg : "";
 const numericCode = value => typeof value === "number" ? value
@@ -955,11 +862,9 @@ function errorDetail(value, depth = 0) {
   let encoded;
   try { encoded = JSON.parse(message); } catch { return detail; }
   const nested = errorDetail(encoded, depth + 1);
-  // Exhaustion or an invalid encoded detail is not permission to use a partial parent.
   return inheritErrorStatus(value, nested);
 }
 
-// Fetch exposes decoded bytes, and every rewritten body has a different length.
 function decodedHeaders(original) {
   const h = new Headers(original);
   for (const k of ["content-length", "content-encoding", "transfer-encoding", "etag", "content-md5", "digest"]) h.delete(k);
@@ -979,7 +884,6 @@ function retrySeconds(value) {
 
 function rateLimitHeaders(original, retryAfterSeconds) {
   const headers = changedHeaders(original);
-  // Explicit upstream waits take precedence, including millisecond hints.
   if (!["retry-after", "retry-after-ms", "x-ms-retry-after-ms"].some(name => headers.has(name))) {
     headers.set("retry-after", String(retryAfterSeconds));
   }
@@ -1102,9 +1006,6 @@ function hasChatOutput(choice) {
     (choice.logprobs !== undefined && choice.logprobs !== null);
 }
 
-// null means harmless prelude; true means release unchanged; Response is an
-// explicit early failure. Looking only in error envelopes avoids matching text
-// in a perfectly good answer that quotes an error message.
 function inspectEvent(frame, headers, retryAfterSeconds) {
   const lines = frame.split(/\r\n|\n|\r/);
   let name;
@@ -1113,7 +1014,7 @@ function inspectEvent(frame, headers, retryAfterSeconds) {
     const colon = line.indexOf(":");
     const field = colon < 0 ? line : line.slice(0, colon);
     const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
-    if (field === "event") name = value; // SSE uses the last field, including an empty one.
+    if (field === "event") name = value;
     if (field === "data") dataLines.push(value);
   }
   const data = dataLines.join("\n");
@@ -1140,13 +1041,11 @@ function inspectEvent(frame, headers, retryAfterSeconds) {
         r.usage?.input_tokens === 0 && r.usage?.output_tokens === 0) return emptyResponse(headers);
     return true;
   }
-  if (Array.isArray(j.choices)) return null; // known chat role-only/usage prelude
+  if (Array.isArray(j.choices)) return null;
   if (["response.created", "response.in_progress", "response.output_item.added", "response.output_item.done", "response.content_part.added"].includes(type)) return null;
-  return true; // unknown protocol or event: fail open, not data loss
+  return true;
 }
 
-// CR ends a line immediately; a following LF (even in the next chunk) belongs
-// to that same ending. This also handles legal mixed newline event separators.
 function eventScanner(headers, retryAfterSeconds) {
   let line = "", lines = [], afterCR = false;
   return text => {
@@ -1173,8 +1072,6 @@ async function inspectStream(res, retryAfterSeconds) {
   let bytes = 0, inflight, timer;
   const expired = new Promise(resolve => { timer = setTimeout(() => resolve(null), PRELUDE_MS); });
   const cancel = reason => { void reader.cancel(reason).catch(() => {}); };
-  // Keep the in-flight read if the inspection deadline expires. A fresh read
-  // would skip that chunk; a tee/clone would buffer an unbounded unused branch.
   try {
     while (true) {
       inflight = reader.read();
@@ -1220,8 +1117,6 @@ export async function explainResponse(res, { retryAfterSeconds } = {}) {
   const type = res.headers.get("content-type") ?? "";
   if (res.status === 200 && /text\/event-stream/i.test(type)) return inspectStream(res, waitSeconds);
   if (![200, 400, 429].includes(res.status)) return res;
-  // JSON success responses can also carry an error envelope. Ordinary successful
-  // replies, unknown failures and non-JSON content remain untouched.
   if (res.status === 200 && !/\bjson\b/i.test(type)) return res;
   const text = await readCloneText(res, { maxBytes: 64 * 1024, timeoutMs: 2000 });
   if (text === null) return res;
@@ -1231,10 +1126,6 @@ export async function explainResponse(res, { retryAfterSeconds } = {}) {
     ((res.status >= 400 || j?.type === "error" || j?.type === "response.failed") ? j : null);
   return error ? failureResponse(j, res.headers, waitSeconds) ?? res : res;
 }
-
-// ===========================================================================
-// Plugin definition and exports
-// ===========================================================================
 
 export const AgentRouterAuthPlugin = async (input, options = {}) => {
   return {
@@ -1249,8 +1140,6 @@ export const AgentRouterAuthPlugin = async (input, options = {}) => {
       provider: PROVIDER,
       methods: [
         { type: "api", label: "AgentRouter 国际站（agentrouter.org）", prompts: ACCOUNT_PROMPTS,
-          // A method choice renders as buttons in Magpie. Each credential is
-          // then its own native field: username, password, API key, token.
           authorize: (inputs, context) => authorizeAccount(inputs, "org", context?.signal) },
         { type: "api", label: "AgentRouter 国内站（ps.air-outer.com）", prompts: ACCOUNT_PROMPTS,
           authorize: (inputs, context) => authorizeAccount(inputs, "air", context?.signal) },

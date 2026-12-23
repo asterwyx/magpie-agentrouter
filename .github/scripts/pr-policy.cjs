@@ -62,7 +62,6 @@ function assessPullRequest(pr, files) {
 
 async function reviewPullRequest({ github, context, core }) {
   const repo = context.repo;
-  // Read latest metadata because synchronize/edited events can queue out of order.
   const { data: pr } = await github.rest.pulls.get({ ...repo, pull_number: context.payload.pull_request.number });
   if (pr.state !== 'open') return;
   const { data: check } = await github.rest.checks.create({ ...repo, name: CHECK_NAME, head_sha: pr.head.sha, status: 'in_progress' });

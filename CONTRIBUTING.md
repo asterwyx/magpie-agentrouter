@@ -4,6 +4,8 @@
 
 ## 开发
 
+[插件设计文档](DESIGN.md) 说明各个 Magpie 钩子的职责、凭据用途、模型协议选择和响应处理规则。
+
 - 使用 Node.js 20 或更高版本。
 - 提交 Pull Request 前运行 `npm test`、`npm run test:policy` 和 `npm pack --dry-run`。
 - 可选的 Magpie 网页集成测试需要隔离的本机回环实例和模拟 AgentRouter 接口。不要连接生产账号。
