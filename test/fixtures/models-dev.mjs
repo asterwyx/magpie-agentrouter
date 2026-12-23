@@ -1,4 +1,6 @@
-import { MODELS_DEV_BASE_URL } from "../../src/index.mjs";
+import { _internal } from "../../src/index.mjs";
+
+const { MODELS_DEV_BASE_URL } = _internal;
 
 export const MODELS_DEV_MODELS = {
   "openai/gpt-6.2-sol": {

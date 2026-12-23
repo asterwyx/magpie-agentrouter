@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildModelCatalog, enrichModel, MODELS_DEV_BASE_URL, PRICING_FALLBACK } from "../src/index.mjs";
+import { _internal } from "../src/index.mjs";
 import {
   MODELS_DEV_MODELS,
   MODELS_DEV_PROVIDERS,
   modelsDevResponse,
 } from "./fixtures/models-dev.mjs";
+
+const { buildModelCatalog, enrichModel, MODELS_DEV_BASE_URL, PRICING_FALLBACK } = _internal;
 import plugin from "../src/index.mjs";
 
 const CATALOG = buildModelCatalog(MODELS_DEV_MODELS, MODELS_DEV_PROVIDERS);

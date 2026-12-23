@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountError, accountErrorReason, balanceError, balanceErrorReason } from "../src/index.mjs";
+import { _internal } from "../src/index.mjs";
 import { MAGPIE_PASSING } from "./fixtures/magpie-passing.mjs";
+
+const { accountError, accountErrorReason, balanceError, balanceErrorReason } = _internal;
 
 const ACCOUNT_CODES = [
   "missing-password", "missing-token", "missing-key", "missing-session",

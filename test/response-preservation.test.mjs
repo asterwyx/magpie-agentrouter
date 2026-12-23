@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { explainResponse } from "../src/index.mjs";
+import { _internal } from "../src/index.mjs";
+
+const { explainResponse } = _internal;
 
 const busy = "We are currently experiencing high demand";
 const success = [{ type: "message", content: [{ type: "output_text", text: "success" }] }];

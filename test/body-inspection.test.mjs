@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readCloneText } from "../src/index.mjs";
+import { _internal } from "../src/index.mjs";
+
+const { readCloneText } = _internal;
 
 const enc = new TextEncoder();
 const options = { maxBytes: 64 * 1024, timeoutMs: 2000 };
