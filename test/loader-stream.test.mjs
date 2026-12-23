@@ -350,3 +350,15 @@ test('Unknown errors and truncated preludes remain unchanged', async () => {
     assert.equal(await r.text(), text);
   }
 });
+
+test('An upstream fetch that rejects with an error object fails the call without a retry', async () => {
+  const old = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; throw new TypeError('fetch failed'); };
+  try {
+    const p = await AgentRouterAuthPlugin();
+    const l = await p.auth.loader(async () => ({ key: 'sk-example' }), {});
+    await assert.rejects(l.fetch('https://example.invalid/v1/responses', { method: 'POST', body: '{}' }), TypeError);
+    assert.equal(calls, 1, 'a rejected request must not be retried');
+  } finally { globalThis.fetch = old; }
+});

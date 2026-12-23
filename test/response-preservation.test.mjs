@@ -143,3 +143,20 @@ test("nested meaningful leaves retain numeric ancestor status and business vetoe
     }
   }
 });
+
+test("values without a readable Response header map degrade without throwing", async () => {
+  const error = { error: { code: "server_error", message: "fixture failed" } };
+  for (const value of [
+    error,
+    { status: 200 },
+    { status: 200, headers: undefined },
+    { status: 200, headers: null },
+    { status: 429, headers: {} },
+    { status: 200, headers: { get: null } },
+    { status: 200, body: "{}" },
+    "text",
+    0,
+  ]) {
+    assert.equal(await explainResponse(value), value, JSON.stringify(value));
+  }
+});

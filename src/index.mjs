@@ -1111,8 +1111,11 @@ async function inspectStream(res, retryAfterSeconds) {
   }
 }
 
+const inspectableResponse = value => value != null && typeof value === "object" &&
+  typeof value.status === "number" && typeof value.headers?.get === "function";
+
 export async function explainResponse(res, { retryAfterSeconds } = {}) {
-  if (!res) return res;
+  if (!inspectableResponse(res)) return res;
   const waitSeconds = retrySeconds(retryAfterSeconds);
   const type = res.headers.get("content-type") ?? "";
   if (res.status === 200 && /text\/event-stream/i.test(type)) return inspectStream(res, waitSeconds);
