@@ -1,5 +1,3 @@
-// Optional integration test against a separately started Magpie + fake
-// AgentRouter sandbox. Never run it against the user's production instance.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -15,8 +13,6 @@ const fields = [
   ["系统访问令牌（可留空：自动读取或创建）", "fixture-management", "password"],
 ];
 
-// Offline guard: the labels this test types into must stay identical to what the
-// plugin declares, so a wording change cannot silently invalidate the UI test.
 test("UI labels match the declared auth methods and account prompts", async () => {
   const plugin = await AgentRouterAuthPlugin({});
   assert.deepEqual(plugin.auth.methods.map(method => method.label), siteLabels);

@@ -3,7 +3,6 @@ import test from "node:test";
 import plugin, { _internal } from "../src/index.mjs";
 import { MAGPIE_PASSING } from "./fixtures/magpie-passing.mjs";
 
-// Mirrors the non-Claude branch of Magpie's keepLast for plugin providers.
 function keepLast(saved, reading) {
   if (!reading.error) return reading;
   if (!saved || !MAGPIE_PASSING.test(reading.error)) return reading;
@@ -127,7 +126,6 @@ test("real zero balance stays zero", async t => {
 });
 
 const failures = [
-  // name, response, { siteFailure, signIn, reason }
   ["captcha", [new Response("<html>" + metadata.accessToken), new Response("<html>" + metadata.accessToken)], { siteFailure: true, reason: /验证码拦截/ }],
   ["token rejection", Response.json({ success: false, message: metadata.accessToken }), { siteFailure: false, signIn: "expired", reason: /站点拒绝了凭据/ }],
   ["wrong account", Response.json({ success: true, data: { id: 99, quota: 1, used_quota: 1 } }), { siteFailure: false, signIn: "expired", reason: /账号不一致/ }],
