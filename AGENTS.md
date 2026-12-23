@@ -20,11 +20,7 @@
 
 | Path | Responsibility |
 |---|---|
-| `src/index.mjs` | Plugin entry, auth methods, model loading, balance, check-in, request headers |
-| `src/account.mjs` | Credential validation, password login, session-based optional provisioning, balance, password check-in |
-| `src/models.mjs` | Model catalog and enrichment with live AgentRouter/pricing data |
-| `src/response.mjs` | Bounded upstream error diagnosis and stream handling |
-| `src/body-inspection.mjs` | Bounded response-body inspection |
+| `src/index.mjs` | Single runtime file: plugin entry, auth methods, model loading, balance, check-in, request headers, and bounded response diagnostics |
 | `test/` | All Node tests and fixtures; no production tests |
 | `assets/agentrouter.png` | AgentRouter source icon; `package.json` also embeds it as data URI |
 | `README.md` | User-facing install, configuration, balance, and check-in instructions |
@@ -49,7 +45,7 @@ Run from the repository root.
 
 - Make the smallest change that fixes the reported problem; do not mix in unrelated refactoring or formatting.
 - One fix or one behavior change per implementation commit, with a focused message and a regression test. Keep the release commit separate.
-- Preserve the current source/test split: runtime modules in `src/`, tests in `test/`. Tests import from `../src/...`.
+- Preserve the source/test split: runtime code lives in `src/index.mjs`, tests in `test/`. Tests import from `../src/index.mjs`.
 - When moving files, update relative imports, `package.json` `main`/`exports`/`files`, test scripts, CI commands, and documentation together.
 - Do not add runtime dependencies without a demonstrated need; current implementation uses Node built-ins.
 - Do not use `keyless: true` for sign-in methods. Magpie treats it as a public/shared account. Native password prompts must remain masked.
