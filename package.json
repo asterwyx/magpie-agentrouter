@@ -14,12 +14,7 @@
   },
   "exports": "./src/index.mjs",
   "files": [
-    "src/headers.mjs",
     "src/index.mjs",
-    "src/account.mjs",
-    "src/models.mjs",
-    "src/response.mjs",
-    "src/body-inspection.mjs",
     "assets/agentrouter.png",
     "README.md",
     "CHANGELOG.md",
