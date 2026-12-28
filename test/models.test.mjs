@@ -311,6 +311,58 @@ test("empty or failed account model lists never fall back to declared model IDs"
   }
 });
 
+test("each account's live list is its own and is never merged or cached", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const byKey = new Map([
+    ["sk-default", ["shared-model"]],
+    ["sk-core", ["shared-model", "core-model"]],
+  ]);
+  let listings = 0;
+  globalThis.fetch = async (input, init) => {
+    const target = new URL(input);
+    if (target.origin === "https://models.opencode.ai") return new Response("unavailable", { status: 500 });
+    if (target.pathname === "/api/pricing") return Response.json({ success: true, data: [] });
+    assert.equal(target.pathname, "/v1/models");
+    listings++;
+    const key = String(init?.headers?.Authorization ?? "").replace(/^Bearer\s+/, "");
+    const ids = byKey.get(key);
+    if (!ids) return new Response("unavailable", { status: 500 });
+    return Response.json({ data: ids.map(id => ({ id })) });
+  };
+  const p = await plugin();
+  const fromDefault = await p.provider.models({}, { auth: { key: "sk-default" } });
+  assert.deepEqual(Object.keys(fromDefault), ["shared-model"]);
+  const fromCore = await p.provider.models({}, { auth: { key: "sk-core" } });
+  assert.deepEqual(Object.keys(fromCore).sort(), ["core-model", "shared-model"]);
+  // The same account again asks its own key: nothing from the core account is kept.
+  const defaultAgain = await p.provider.models({}, { auth: { key: "sk-default" } });
+  assert.deepEqual(Object.keys(defaultAgain), ["shared-model"]);
+  // A failed read is an empty list, never another account's list or a declared one.
+  const failed = await p.provider.models({}, { auth: { key: "sk-unknown" } });
+  assert.deepEqual(failed, {});
+  assert.equal(listings, 4);
+});
+
+test("a single account's list stays exactly what its own key returns", async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  let listings = 0;
+  globalThis.fetch = async (input, init) => {
+    const target = new URL(input);
+    if (target.origin === "https://models.opencode.ai") return new Response("unavailable", { status: 500 });
+    if (target.pathname === "/api/pricing") return Response.json({ success: true, data: [] });
+    assert.equal(target.pathname, "/v1/models");
+    listings++;
+    assert.equal(init?.headers?.Authorization, "Bearer sk-only");
+    return Response.json({ data: [{ id: "only-model" }] });
+  };
+  const p = await plugin();
+  const models = await p.provider.models({}, { auth: { key: "sk-only" } });
+  assert.deepEqual(Object.keys(models), ["only-model"]);
+  assert.equal(listings, 1);
+});
+
 test("declared fallback models keep the protocol used by the unauthenticated snapshot path", async t => {
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });

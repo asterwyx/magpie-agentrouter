@@ -1124,11 +1124,63 @@ async function inspectStream(res, retryAfterSeconds) {
 const inspectableResponse = value => value != null && typeof value === "object" &&
   typeof value.status === "number" && typeof value.headers?.get === "function";
 
+const GROUP_REFUSAL_STATUSES = new Set([403, 404, 503]);
+const modelIDPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}$/;
+const groupPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+// AgentRouter is a New API site: a model its account's group does not serve is
+// answered 503 "no available channel", 404 "not configured for any group", or
+// (with a per-token model limit) 403 "no access to model". Magpie reads only
+// 400/403/404/422 whose words match provider.ModelUnserved as a refusal of
+// that account's model, so these answers are rewritten to that shape; every
+// other 503/404/403 is left as it came.
+const groupRefusals = [
+  { groupIndex: 1, modelIndex: 2, re: /分组\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})\s+下模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+(?:无可用渠道|的可用渠道不存在)/ },
+  { groupIndex: 1, modelIndex: 2, re: /分組\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})\s+下模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+(?:無可用管道|的可用管道不存在)/ },
+  { groupIndex: 2, modelIndex: 1, re: /No available channel for model\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+under group\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})/i },
+  { modelIndex: 1, re: /当前请求可用的分组中未配置模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/ },
+  { modelIndex: 1, re: /目前請求可用的分組中未設定模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/ },
+  { modelIndex: 1, re: /Model\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+is not configured for any group available to this request/i },
+  { modelIndex: 1, re: /该令牌无权访问模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/ },
+  { modelIndex: 1, re: /該令牌無權存取模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/ },
+  { modelIndex: 1, re: /This token has no access to model\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/i },
+];
+
+function groupRefusalNote(text) {
+  for (const { groupIndex, modelIndex, re } of groupRefusals) {
+    const match = re.exec(text);
+    if (!match) continue;
+    const model = match[modelIndex];
+    const name = groupIndex ? match[groupIndex] : "";
+    if (!modelIDPattern.test(model) || (name && !groupPattern.test(name))) continue;
+    return `model not available under ${name ? `group ${name}` : "this account's group"}: ${model}`;
+  }
+  return "";
+}
+
+async function groupRefusalResponse(res) {
+  if (!/\bjson\b/i.test(res.headers.get("content-type") ?? "")) return null;
+  const text = await readCloneText(res, { maxBytes: 16 * 1024, timeoutMs: 2000 });
+  if (text === null) return null;
+  let message;
+  try {
+    const body = JSON.parse(text);
+    message = body?.error?.message ?? body?.message;
+  } catch { return null; }
+  if (typeof message !== "string") return null;
+  const note = groupRefusalNote(message);
+  if (!note) return null;
+  return new Response(JSON.stringify({ error: {
+    type: "invalid_request_error", code: "model_not_found", message: note,
+  } }), { status: 404, headers: changedHeaders(res.headers) });
+}
+
 async function explainResponse(res, { retryAfterSeconds } = {}) {
   if (!inspectableResponse(res)) return res;
   const waitSeconds = retrySeconds(retryAfterSeconds);
   const type = res.headers.get("content-type") ?? "";
   if (res.status === 200 && /text\/event-stream/i.test(type)) return inspectStream(res, waitSeconds);
+  if (GROUP_REFUSAL_STATUSES.has(res.status)) return (await groupRefusalResponse(res)) ?? res;
   if (![200, 400, 429].includes(res.status)) return res;
   if (res.status === 200 && !/\bjson\b/i.test(type)) return res;
   const text = await readCloneText(res, { maxBytes: 64 * 1024, timeoutMs: 2000 });
@@ -1192,4 +1244,5 @@ export default AgentRouterAuthPlugin;
 export const _internal = { PROVIDER, SITES, CLIENT_HEADERS,
   parseHeaders, headersOf, applyHeaders, apiBase, siteBase, isURLish, declaredModels,
   MODELS_DEV_BASE_URL, PRICING_FALLBACK, ACCOUNT_PROMPTS, accountError, accountErrorReason,
-  balanceError, balanceErrorReason, buildModelCatalog, enrichModel, readCloneText, explainResponse };
+  balanceError, balanceErrorReason, buildModelCatalog, enrichModel, readCloneText, explainResponse,
+  groupRefusalNote };
