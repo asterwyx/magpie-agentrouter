@@ -6,7 +6,11 @@ const metadata = { username: "fixture-user", password: "fixture-password", acces
 const sessionCookie = "session=fixture-session";
 const logMarker = "fixture-log-secret";
 const apiKey = "sk-fixture";
-const loginOK = checkedIn => ({ success: true, data: { id: 42, ...(checkedIn === undefined ? {} : { checked_in: checkedIn }) } });
+const loginOK = (checkedIn, group) => ({ success: true, data: {
+  id: 42,
+  ...(checkedIn === undefined ? {} : { checked_in: checkedIn }),
+  ...(group === undefined ? {} : { group }),
+} });
 const logItems = items => ({ success: true, data: { items } });
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 const record = (content, createdAt = nowSeconds() - 30, type = 4) => ({ type, content, created_at: createdAt });
@@ -74,6 +78,31 @@ test("claimed returns the actual credit from today's check-in log", async t => {
   assert.match(result.message, /\$25\.00/);
   assert.deepEqual(calls.map(call => call.url.pathname), ["/api/user/login", "/api/log/self"]);
 });
+
+test("claimed names the group from the login response", async t => {
+  const { result, calls } = await run(t, { login: loginOK(true, "default") });
+  assert.equal(result.outcome, "claimed");
+  assert.match(result.message, /checked_in=true/);
+  assert.match(result.message, /分组 default/);
+  assert.deepEqual(calls.map(call => call.url.pathname), ["/api/user/login", "/api/log/self"]);
+});
+
+test("done names the group from the login response", async t => {
+  const { result, calls } = await run(t, { login: loginOK(false, "core") });
+  assert.equal(result.outcome, "done");
+  assert.match(result.message, /checked_in=false/);
+  assert.match(result.message, /分组 core/);
+  assert.deepEqual(calls.map(call => call.url.pathname), ["/api/user/login", "/api/log/self"]);
+});
+
+for (const group of [undefined, "", "   ", null, 42, true, {}]) {
+  test("a missing or invalid group keeps the existing check-in message: " + JSON.stringify(group), async t => {
+    const { result, calls } = await run(t, { login: loginOK(true, group) });
+    assert.equal(result.outcome, "claimed");
+    assert.equal(result.message, "AgentRouter：登录成功，站点报告 checked_in=true（已签到）；新增额度和金额以站点账单为准");
+    assert.deepEqual(calls.map(call => call.url.pathname), ["/api/user/login", "/api/log/self"]);
+  });
+}
 
 test("done reads today's existing record without counting it twice", async t => {
   const { result, calls } = await run(t, {
