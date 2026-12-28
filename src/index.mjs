@@ -1135,8 +1135,8 @@ const groupPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // that account's model, so these answers are rewritten to that shape; every
 // other 503/404/403 is left as it came.
 const groupRefusals = [
-  { groupIndex: 1, modelIndex: 2, re: /分组\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})\s+下模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+(?:无可用渠道|的可用渠道不存在)/ },
-  { groupIndex: 1, modelIndex: 2, re: /分組\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})\s+下模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+(?:無可用管道|的可用管道不存在)/ },
+  { groupIndex: 1, modelIndex: 2, re: /分组\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})\s+下(?:对于)?模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+(?:无可用渠道|的可用渠道不存在)/ },
+  { groupIndex: 1, modelIndex: 2, re: /分組\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})\s+下(?:對於)?模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+(?:無可用管道|的可用管道不存在)/ },
   { groupIndex: 2, modelIndex: 1, re: /No available channel for model\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})\s+under group\s+([A-Za-z0-9][A-Za-z0-9._-]{0,63})/i },
   { modelIndex: 1, re: /当前请求可用的分组中未配置模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/ },
   { modelIndex: 1, re: /目前請求可用的分組中未設定模型\s+([A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127})/ },
