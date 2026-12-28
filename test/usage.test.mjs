@@ -40,6 +40,65 @@ test("management token reads balance and percentages, never logs in", async t =>
   assert.equal(calls.length, 1);
 });
 
+const groupedBalance = group => Response.json({
+  success: true, data: { id: 42, username: metadata.username, group, quota: 75000000, used_quota: 25000000 },
+});
+
+test("a default group is shown verbatim beside the account name", async t => {
+  const { result, calls } = await usage(t, groupedBalance("default"));
+  assert.equal(result.plan, `${metadata.username} · default`);
+  assert.equal(result.balance, "$150.00");
+  assert.equal(result.windows[0].name, "Balance · default");
+  assert.equal(result.windows[0].used, 25);
+  assert.equal(result.windows[0].remaining, 75);
+  assert.equal(result.windows[0].display, "$150.00 / $200.00");
+  assert.deepEqual(calls, ["https://agentrouter.org/api/user/self"]);
+  for (const secret of [metadata.password, metadata.accessToken, metadata.cookie, "sk-fixture"]) {
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+});
+
+test("a core group keeps its exact value", async t => {
+  const { result, calls } = await usage(t, groupedBalance("core"));
+  assert.equal(result.plan, `${metadata.username} · core`);
+  assert.equal(result.windows[0].name, "Balance · core");
+  assert.equal(result.balance, "$150.00");
+  assert.equal(calls.length, 1);
+});
+
+test("a missing group keeps the account name and shows no placeholder", async t => {
+  const { result, calls } = await usage(t, groupedBalance(undefined));
+  assert.equal(result.plan, metadata.username);
+  assert.equal(result.windows[0].name, "Balance");
+  assert.equal(result.balance, "$150.00");
+  assert.equal(calls.length, 1);
+});
+
+for (const group of ["", "   ", null, 0, 42, true, {}, ["default"]]) {
+  test("an invalid group is left out without a placeholder: " + JSON.stringify(group), async t => {
+    const { result, calls } = await usage(t, groupedBalance(group));
+    assert.equal(result.plan, metadata.username);
+    assert.equal(result.windows[0].name, "Balance");
+    assert.equal(result.balance, "$150.00");
+    assert.doesNotMatch(result.plan, /null|undefined|\[\]|\{\}/);
+    assert.equal(calls.length, 1);
+  });
+}
+
+test("keepLast keeps the last successful group and the stale mark", async t => {
+  const { result: success } = await usage(t, groupedBalance("core"));
+  const { result: failed } = await usage(t, [new Response("<html>waf</html>"), new Response("<html>waf</html>")], undefined, {},
+    ["https://agentrouter.org", "https://ps.air-outer.com"]);
+  assert.equal(failed.plan, undefined);
+  const kept = keepLast(success, failed);
+  assert.equal(kept.plan, `${metadata.username} · core`);
+  assert.equal(kept.windows[0].name, "Balance · core");
+  assert.equal(kept.balance, "$150.00");
+  assert.equal(kept.asOf, true);
+  assert.equal(kept.readError, failed.error);
+  assert.equal(keepLast(null, failed), failed);
+});
+
 const airAuth = { key: "sk-fixture", metadata: { ...metadata, site: "air", apiBase: "https://ps.air-outer.com/v1" } };
 const balance = () => Response.json({
   success: true, data: { id: 42, username: "fixture-user", quota: 75000000, used_quota: 25000000 },

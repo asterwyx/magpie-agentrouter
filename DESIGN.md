@@ -8,7 +8,7 @@ Magpie 负责保存账号、刷新模型列表、调度签到和选择路由。�
 | `auth.methods[].authorize` | `authorizeAccount` | 验证成功的 `key` 与 `metadata`，或当前步骤的失败原因 |
 | `provider.models` | `modelsOf` → `modelsFrom` | 按模型 ID 索引的 SDK、接口地址、限制和能力 |
 | `auth.loader` | `headersOf` → `fetch` → `explainResponse` | 绑定当前账号的请求函数，单次发送模型请求 |
-| `auth.usage` | `usageOf` → `tokenBalanceWithFallback` | 美元余额、用量窗口或读取错误 |
+| `auth.usage` | `usageOf` → `tokenBalanceWithFallback` | 美元余额、账号名与分组、用量窗口或读取错误 |
 | `auth.checkin` | `checkinOf` → `passwordCheckin` | 签到状态和可选的当日奖励 |
 | `chat.headers` | `isAgentRouterProvider` | 为 `agentrouter` 及带 `agentrouter-` 前缀的提供商传递 `x-session-id`，兼容同名提供商 |
 
@@ -79,15 +79,17 @@ Key 校验、模型列表和模型调用都使用 Magpie 的 Codex CLI 预设。
 
 ## 余额与备用站点
 
-`tokenBalance` 用系统访问令牌和 `New-Api-User` 请求 `/api/user/self`。返回 ID 必须与登录一致，剩余额度 `quota`、已用额度 `used_quota` 及总和必须有限且非负。`usageOf` 默认按 500000 额度折算 1 美元，允许用正数 `quotaPerUnit` 覆盖。真实的零余额照常显示。
+`tokenBalance` 用系统访问令牌和 `New-Api-User` 请求 `/api/user/self`。返回 ID 必须与登录一致，剩余额度 `quota`、已用额度 `used_quota` 及总和必须有限且非负。同一个响应中的 `group` 作为账号分组：只有非空字符串且不超过 64 个字符、不含控制字符时才采用，按站点返回原文保留，缺失或类型不符时按未知处理。`usageOf` 默认按 500000 额度折算 1 美元，允许用正数 `quotaPerUnit` 覆盖。真实的零余额照常显示。
+
+`usageOf` 的 `plan` 字段显示「账号名 · 分组」；分组未知时只显示账号名，账号名也没有时留空。余额窗口的 `name` 显示「Balance · 分组」，分组未知时保持 `Balance`。这样账号名、余额、百分比和分组同时可见，且不新增账号接口请求。`plan` 的格式变化在 README 和 CHANGELOG 中说明。
 
 只有网络失败、上游故障、验证码、响应无效或站点不受信任时，才用同一令牌访问另一可信站点一次。备用站成功、取消或同样发生站点故障时取备用站结果。若备用站拒绝令牌或身份不符，保留首站故障，因为备用站无法判断首站的凭据是否有效。
 
-余额查询失败返回空窗口，最终原因为 `rejected` 或 `identity` 时附带 `signIn: "expired"`。`accountErrorReason` 和 `balanceErrorReason` 分别维护账号和余额文案。`timeout` 或 `service unavailable` 供 Magpie 的 `keepLast` 匹配，中文部分说明具体原因。上次成功的余额由 Magpie 保存。
+余额查询失败返回空窗口，最终原因为 `rejected` 或 `identity` 时附带 `signIn: "expired"`。`accountErrorReason` 和 `balanceErrorReason` 分别维护账号和余额文案。`timeout` 或 `service unavailable` 供 Magpie 的 `keepLast` 匹配，中文部分说明具体原因。上次成功的余额由 Magpie 保存；分组随同一次成功结果写入 `plan` 和余额窗口，因此复用上次读数时也保留上次成功的分组。
 
 ## 签到状态与奖励
 
-签到在所选站点用密码重新登录，核对已保存的用户 ID。凭据缺失、被拒、身份不符或需要二次验证时返回 `ineligible`，遇到验证码时返回 `captcha`。登录成功后，`checked_in` 为 `true` 时返回 `claimed`，为 `false` 时返回 `done`，缺少布尔标记时返回 `failed`。
+签到在所选站点用密码重新登录，核对已保存的用户 ID。凭据缺失、被拒、身份不符或需要二次验证时返回 `ineligible`，遇到验证码时返回 `captcha`。登录成功后，`checked_in` 为 `true` 时返回 `claimed`，为 `false` 时返回 `done`，缺少布尔标记时返回 `failed`。登录响应中的 `group` 按与余额相同的规则校验；`claimed`、`done` 消息中有有效分组时追加「分组 …」，没有时保持原消息。分组只取自这次登录响应，不额外登录或请求。
 
 签到状态明确且有会话时，`checkinCredit` 从 `/api/log/self?p=1&page_size=20` 中选北京时间当天最新的 `type=4` 记录，兼容秒和毫秒时间戳。仅当该条记录能解析出正数奖励时附带 `credit`。日志读取失败或金额不明时保留签到状态。
 

@@ -75,6 +75,11 @@ function usableModelKey(value) {
 
 const text = value => typeof value === "string" ? value.trim() : "";
 const numericId = value => /^[1-9][0-9]*$/.test(String(value ?? "")) ? String(value) : "";
+const accountGroup = value => {
+  if (typeof value !== "string") return "";
+  const group = value.trim();
+  return group && group.length <= 64 && !/[\x00-\x1f\x7f]/.test(group) ? group : "";
+};
 const required = value => text(value) && !/[\x00-\x1f\x7f]/.test(value) && value.length <= 4096;
 const tokenValid = value => required(value) && !/\s/.test(text(value));
 
@@ -467,7 +472,8 @@ async function passwordLogin(base, auth, signal) {
   if (!id) return { ok: false, why: result.data.require_2fa ? "verification" : "missing-id" };
   const expected = numericId(meta(auth, "userId"));
   if (expected && expected !== id) return { ok: false, why: "identity" };
-  return { ok: true, userId: id, checkedIn: result.data.checked_in, cookies: cookiesOf(result.headers) };
+  return { ok: true, userId: id, checkedIn: result.data.checked_in, group: accountGroup(result.data.group),
+    cookies: cookiesOf(result.headers) };
 }
 
 async function sessionAccessToken(base, userId, cookie, signal) {
@@ -660,7 +666,8 @@ async function tokenBalance(base, auth, signal) {
   if (![quota, used, quota + used].every(Number.isFinite) || quota < 0 || used < 0) {
     return { ok: false, why: "missing-quota" };
   }
-  return { ok: true, balance: { quota, used, total: quota + used, name: result.data.username || "" } };
+  return { ok: true, balance: { quota, used, total: quota + used, name: result.data.username || "",
+    group: accountGroup(result.data.group) } };
 }
 
 async function tokenBalanceWithFallback(primary, alternate, auth, signal) {
@@ -736,6 +743,8 @@ async function checkinCredit(base, login, signal, now = Date.now()) {
   return checkinReward(latest.content);
 }
 
+const groupSuffix = group => group ? `，分组 ${group}` : "";
+
 async function passwordCheckin(base, auth, signal) {
   if (!numericId(meta(auth, "userId"))) {
     return { outcome: "ineligible", message: accountError("missing-id", "签到") };
@@ -751,11 +760,11 @@ async function passwordCheckin(base, auth, signal) {
     ? await checkinCredit(base, result, signal)
     : undefined;
   if (result.checkedIn === true) return { outcome: "claimed",
-    message: "AgentRouter：登录成功，站点报告 checked_in=true（已签到）" +
+    message: "AgentRouter：登录成功，站点报告 checked_in=true（已签到" + groupSuffix(result.group) + "）" +
       (credit === undefined ? "；新增额度和金额以站点账单为准" : `，新增额度 $${credit.toFixed(2)}`),
     ...(credit === undefined ? {} : { credit }) };
   if (result.checkedIn === false) return { outcome: "done",
-    message: "AgentRouter：登录成功，本次未新增签到额度（checked_in=false）" +
+    message: "AgentRouter：登录成功，本次未新增签到额度（checked_in=false" + groupSuffix(result.group) + "）" +
       (credit === undefined ? "" : `，今日签到额度 $${credit.toFixed(2)}`),
     ...(credit === undefined ? {} : { credit }) };
   return { outcome: "failed", message: "AgentRouter：登录成功但没有有效签到标记，无法确认额度发放" };
@@ -777,9 +786,10 @@ async function usageOf(getAuth, provider, context) {
   const dollars = n => Math.round(n / rate * 100) / 100;
   const left = dollars(bal.quota), spent = dollars(bal.used), whole = dollars(bal.total);
   const used = bal.total > 0 ? Math.min(100, Math.max(0, bal.used / bal.total * 100)) : 0;
+  const account = [bal.name, bal.group].filter(Boolean).join(" · ");
   return {
-    plan: bal.name || undefined, balance: `$${left.toFixed(2)}`,
-    windows: [{ name: "Balance", used: Math.round(used * 10) / 10,
+    plan: account || undefined, balance: `$${left.toFixed(2)}`,
+    windows: [{ name: bal.group ? `Balance · ${bal.group}` : "Balance", used: Math.round(used * 10) / 10,
       remaining: Math.round((100 - used) * 10) / 10, amount: spent, limit: whole, unit: "usd",
       display: `$${left.toFixed(2)} / $${whole.toFixed(2)}` }],
   };
