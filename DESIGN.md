@@ -68,7 +68,7 @@ Key 校验、模型列表和模型调用都使用 Magpie 的 Codex CLI 预设。
 | HTTP 403、404、503 | `groupRefusalResponse` 最多读取副本 16 KiB、2 秒，按同样规则解析 JSON | 只识别站点“分组下无可用渠道 / 分组中未配置模型 / 令牌无权访问模型”的限定文案 |
 | 其余响应 | 跳过检查 | 直接返回原响应 |
 
-AgentRouter 是 New API 站点：账号分组不能调用某个模型时，站点返回 503“分组 X 下模型 Y 无可用渠道”、404“当前请求可用的分组中未配置模型 Y”，或（令牌单独限制模型时）403“该令牌无权访问模型 Y”。这些都不是 Magpie 的“整账号失效”信号，而是该账号的该模型不可用。插件把它们改写成 404 + `code: "model_not_found"` + `model not available under group <group>: <model>`（模型 id 放句末，命中 Magpie `provider.ModelUnserved` 的 80 字符窗口），让 Magpie 只冷却该账号的该模型并尝试其他账号。改写只使用本地提取的模型和分组（各自限定字符集与长度），不回显上游原文或 request id，也不含 token、密钥、登录、额度等会被 Magpie 当成登录或额度问题的词。其它 503、404、403 原样透传。
+AgentRouter 是 New API 站点：账号分组不能调用某个模型时，站点返回 503“分组 X 下模型 Y 无可用渠道”或“当前分组 X 下对于模型 Y 无可用渠道”、404“当前请求可用的分组中未配置模型 Y”，或（令牌单独限制模型时）403“该令牌无权访问模型 Y”。这些都不是 Magpie 的“整账号失效”信号，而是该账号的该模型不可用。插件把它们改写成 404 + `code: "model_not_found"` + `model not available under group <group>: <model>`（模型 id 放句末，命中 Magpie `provider.ModelUnserved` 的 80 字符窗口），让 Magpie 只冷却该账号的该模型并尝试其他账号。改写只使用本地提取的模型和分组（各自限定字符集与长度），不回显上游原文或 request id，也不含 token、密钥、登录、额度等会被 Magpie 当成登录或额度问题的词。其它 503、404、403 原样透传。
 
 `inspectStream` 增量解码 UTF-8，`eventScanner` 处理跨块的 CR、LF、CRLF 行尾。同一事件取最后一个 `event` 字段，多行 `data` 以换行连接。`inspectEvent` 有三种结果。
 

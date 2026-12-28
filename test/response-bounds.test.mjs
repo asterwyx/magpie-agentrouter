@@ -12,12 +12,14 @@ const groupRefusal = (status, message, code = "model_not_found") =>
 test("a model its account group cannot serve is rewritten as a model-level refusal", async () => {
   const cases = [
     [503, "分组 default 下模型 gpt-6.3-astra 无可用渠道（distributor） (request id: r1)", "gpt-6.3-astra", "group default"],
+    [503, "当前分组 default 下对于模型 gpt-6.3-astra 无可用渠道", "gpt-6.3-astra", "group default"],
     [503, "分组 core 下模型 gpt-6.3-astra 的可用渠道不存在（retry） (request id: r2)", "gpt-6.3-astra", "group core"],
     [404, "当前请求可用的分组中未配置模型 gpt-6.3-astra (request id: r3)", "gpt-6.3-astra", "this account's group"],
     [503, "No available channel for model gpt-6.3-astra under group default (distributor)", "gpt-6.3-astra", "group default"],
     [404, "Model gpt-6.3-astra is not configured for any group available to this request", "gpt-6.3-astra", "this account's group"],
     [403, "该令牌无权访问模型 gpt-6.3-astra (request id: r4)", "gpt-6.3-astra", "this account's group"],
     [503, "分組 neon 下模型 gemini-4-neon1 無可用管道（distributor）", "gemini-4-neon1", "group neon"],
+    [503, "當前分組 neon 下對於模型 gemini-4-neon1 無可用管道", "gemini-4-neon1", "group neon"],
   ];
   for (const [status, message, model, where] of cases) {
     const rewritten = await explainResponse(groupRefusal(status, message));
