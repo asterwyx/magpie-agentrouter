@@ -4,6 +4,54 @@ import { _internal } from '../src/index.mjs';
 
 const { explainResponse } = _internal;
 
+const groupRefusal = (status, message, code = "model_not_found") =>
+  new Response(JSON.stringify({ error: { message, type: "new_api_error", code } }), {
+    status, headers: { "content-type": "application/json; charset=utf-8" },
+  });
+
+test("a model its account group cannot serve is rewritten as a model-level refusal", async () => {
+  const cases = [
+    [503, "分组 default 下模型 gpt-6.3-astra 无可用渠道（distributor） (request id: r1)", "gpt-6.3-astra", "group default"],
+    [503, "分组 core 下模型 gpt-6.3-astra 的可用渠道不存在（retry） (request id: r2)", "gpt-6.3-astra", "group core"],
+    [404, "当前请求可用的分组中未配置模型 gpt-6.3-astra (request id: r3)", "gpt-6.3-astra", "this account's group"],
+    [503, "No available channel for model gpt-6.3-astra under group default (distributor)", "gpt-6.3-astra", "group default"],
+    [404, "Model gpt-6.3-astra is not configured for any group available to this request", "gpt-6.3-astra", "this account's group"],
+    [403, "该令牌无权访问模型 gpt-6.3-astra (request id: r4)", "gpt-6.3-astra", "this account's group"],
+    [503, "分組 neon 下模型 gemini-4-neon1 無可用管道（distributor）", "gemini-4-neon1", "group neon"],
+  ];
+  for (const [status, message, model, where] of cases) {
+    const rewritten = await explainResponse(groupRefusal(status, message));
+    assert.equal(rewritten.status, 404, message);
+    const body = await rewritten.json();
+    assert.equal(body.error.type, "invalid_request_error");
+    assert.equal(body.error.code, "model_not_found");
+    assert.equal(body.error.message, `model not available under ${where}: ${model}`);
+    assert.ok(body.error.message.endsWith(model));
+    assert.ok(!message.includes("request id") || !body.error.message.includes("request id"));
+    // Magpie's provider.ModelUnserved window, and the words it excludes.
+    assert.match(body.error.message, /model.{0,80}not (supported|accessible|available|found|enabled|allowed)/i);
+    assert.doesNotMatch(body.error.message, /token|api.?key|credential|sign.?in|expired|session|令牌|密钥|登录|过期|额度|余额|限流/i);
+  }
+});
+
+test("other 503, 404 and 403 answers pass through unchanged", async () => {
+  const untouched = [
+    groupRefusal(403, "无权访问 core 分组", ""),
+    groupRefusal(403, "无权访问该分组", ""),
+    groupRefusal(503, "获取分组 default 下模型 gpt-6.3-astra 的可用渠道失败（distributor）：boom"),
+    groupRefusal(503, "分组 default 负载已饱和，请稍后再试"),
+    groupRefusal(503, "upstream exploded", "server_error"),
+    groupRefusal(404, "model gpt-6.3-astra was retired"),
+  ];
+  for (const response of untouched) {
+    assert.equal(await explainResponse(response), response);
+  }
+  const html = new Response("not found", { status: 404, headers: { "content-type": "text/html" } });
+  assert.equal(await explainResponse(html), html);
+  const injected = groupRefusal(503, "分组 default 下模型 gpt 令牌 无可用渠道（distributor）");
+  assert.equal(await explainResponse(injected), injected);
+});
+
 test("approved server_error code mapping is HTTP 500", async () => {
   const response = new Response(JSON.stringify({ error: { code: "server_error", message: "Synthetic server failure" } }), { headers: { "content-type": "application/json" } });
   const result = await explainResponse(response);
